@@ -1,0 +1,12 @@
+{
+  "name": "njure-erp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ERP by Njure Tech: accounts, sales, purchases, stock, manufacturing, staff, payroll, projects, leads and assets on one set of books",
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --no-warnings src/server/node.js",
+    "test": "node --no-warnings --test test/*.test.mjs"
+  }
+}
