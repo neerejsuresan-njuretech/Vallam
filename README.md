@@ -7,7 +7,7 @@ It has no outside packages to install. It needs only [Node.js](https://nodejs.or
 ## Run it on a computer
 
 ```
-node src/server/node.js
+npm start
 ```
 
 Open http://localhost:8080. The first person to sign up owns it and invites the rest. Choose **Sample** when it asks for a company to look around a made-up one first.

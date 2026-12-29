@@ -63,9 +63,9 @@ async function start(kept) {
   const ui = await import('../public/js/ui.js'), { html, useState, app, go, redraw, ask, toast, host, Menu, Icon } = ui, { openCompany: reopen } = await import('../public/js/pages/auth.js');
   ui.useMemoryRoutes();
   if (globalThis.claude?.use) host.print = null; // a page inside Claude can't print
-  const files = globalThis.claude?.use ? await Promise.race([globalThis.claude.use('downloads'), new Promise((r) => setTimeout(r, 4000, null))]).catch(() => null) : null;
+  const files = globalThis.claude?.use?.('downloads'); // asked for early, never waited for
   if (globalThis.claude?.use) host.save = async (filename, type, data) => { // inside Claude, files go through its own save window
-    try { const d = files || (await globalThis.claude.use('downloads')); if (!d) throw { code: 'unavailable' }; await d.save({ filename: filename.replace(/[/\\]/g, '-'), data }); } catch (e) { if (e?.code !== 'declined') toast('Files can’t be saved from this view.', 'bad'); }
+    try { const d = await files; if (!d) throw { code: 'unavailable' }; await d.save({ filename: filename.replace(/[/\\]/g, '-'), data }); } catch (e) { if (e?.code !== 'declined') toast('Files can’t be saved from this view.', 'bad'); }
   };
   const start = async (kind) => { if (!(await ask({ title: kind === 'empty' ? 'Start with an empty company?' : 'Bring back the sample company?', text: 'What you have done in this trial is cleared.', yes: 'Start again', danger: true }))) return; who = OWNER; fresh(kind); later(); go('', { replace: true }); app.me = await globalThis.NJURE_LOCAL.auth('me'); await reopen('trial'); };
   const be = async (id) => { const m = db.get('SELECT user_id AS id, name, email FROM members WHERE user_id = ?', [+id]); who = m; app.me = await globalThis.NJURE_LOCAL.auth('me'); go('', { replace: true }); await reopen('trial'); };
