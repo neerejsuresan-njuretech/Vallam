@@ -1,5 +1,5 @@
 // The two ledgers everything else writes to: money (journals) and stock.
-import { fail, need, mulDiv, sum, qtyText, rupees } from './util.js';
+import { fail, need, dayText, mulDiv, sum, qtyText, rupees } from './util.js';
 
 export function account(ctx, role) {
   ctx._roles ??= new Map();
@@ -12,7 +12,7 @@ export function account(ctx, role) {
 }
 
 export function openPeriod(ctx, date, what = 'This') {
-  if (ctx.cfg.lock_date && date <= ctx.cfg.lock_date) fail(`${what} is dated ${date}, but the books are closed up to ${ctx.cfg.lock_date}. Use a later date, or reopen the period in Settings.`, 409);
+  if (ctx.cfg.lock_date && date <= ctx.cfg.lock_date) fail(`${what} is dated ${dayText(date)}, but the books are closed up to ${dayText(ctx.cfg.lock_date)}. Use a later date, or reopen the period in Settings.`, 409);
   if (date > ctx.today.slice(0, 4) * 1 + 1 + ctx.today.slice(4)) fail(`${date} is more than a year ahead.`);
 }
 

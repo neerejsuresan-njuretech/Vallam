@@ -5,7 +5,7 @@ import { op, view } from './engine.js';
 import { post, reverse, stockIn, stockOut, unmove, stockDiffLines, openPeriod, onHand } from './post.js';
 import { partyBalance, saveParty } from './parties.js';
 import { match, unmatchAll } from './payments.js';
-import { fail, need, str, int, id, optId, bool, date, money, oneOf, sum, mulDiv, lineAmounts, addDays, STATES, amountInWords, rupees, qtyText } from './util.js';
+import { fail, need, dayText, str, int, id, optId, bool, date, money, oneOf, sum, mulDiv, lineAmounts, addDays, STATES, amountInWords, rupees, qtyText } from './util.js';
 
 export const TYPES = {
   quote: { mod: 'sales', side: 'customer', name: 'Quotation', early: true }, so: { mod: 'sales', side: 'customer', name: 'Sales order', early: true, from: ['quote'] },
@@ -50,7 +50,7 @@ function build(ctx, type, a, old) {
     need(t.from?.includes(src.type), `A ${t.name.toLowerCase()} can’t be made from a ${TYPES[src.type].name.toLowerCase()}.`);
     need(src.party_id === party.id, `${TYPES[src.type].name} ${src.no} belongs to someone else.`);
     need(READY[src.type].includes(src.status), `${TYPES[src.type].name} ${src.no || ''} isn’t open any more.`);
-    need(d >= src.date || src.type === 'quote', `The date can’t be before ${src.no} (${src.date}).`);
+    need(d >= src.date || src.type === 'quote', `The date can’t be before ${src.no} (${dayText(src.date)}).`);
   }
   const h = {
     date: d, party_id: party.id, ref: str(a.ref, 'Reference', { max: 60 }), notes: str(a.notes, 'Notes', { max: 1500 }), terms: str(a.terms, 'Terms', { max: 1500, def: type === 'inv' || type === 'quote' ? cfg.invoice_terms : '' }),
@@ -319,7 +319,7 @@ for (const mod of ['sales', 'purchases']) {
     else if (st) w('d.status = ?', st);
     const limit = int(a.limit, 'Limit', { min: 1, max: 5000, def: 100 }), off = int(a.offset, 'Offset', { min: 0, def: 0 }), W = where.join(' AND ');
     const rows = ctx.all(`SELECT d.id, d.type, d.no, d.date, d.due_date, d.party_id, p.name AS party, d.ref, d.status, d.taxable, d.cgst + d.sgst + d.igst AS tax, d.total, d.settled, d.counter, d.opening, d.created_by,
-      (SELECT CASE WHEN sum(qty) > 0 THEN sum(moved) * 100 / sum(qty) END FROM doc_lines WHERE doc_id = d.id) AS moved_pc, (SELECT CASE WHEN sum(qty) > 0 THEN sum(billed) * 100 / sum(qty) END FROM doc_lines WHERE doc_id = d.id) AS billed_pc
+      (SELECT CASE WHEN sum(x.qty) > 0 THEN sum(x.moved) * 100 / sum(x.qty) END FROM doc_lines x JOIN items i ON i.id = x.item_id WHERE x.doc_id = d.id AND i.kind = 'stock') AS moved_pc, (SELECT CASE WHEN sum(qty) > 0 THEN sum(billed) * 100 / sum(qty) END FROM doc_lines WHERE doc_id = d.id) AS billed_pc
       FROM docs d JOIN parties p ON p.id = d.party_id WHERE ${W} ORDER BY d.date DESC, d.id DESC LIMIT ? OFFSET ?`, [...p, limit, off]);
     const s = ctx.get(`SELECT count(*) AS count, coalesce(sum(CASE WHEN d.status <> 'cancelled' THEN d.total END), 0) AS total, coalesce(sum(CASE WHEN d.status = 'posted' THEN d.total - d.settled END), 0) AS open FROM docs d JOIN parties p ON p.id = d.party_id WHERE ${W}`, p);
     return { rows: rows.map((r) => ({ ...r, state: stateOf(r, ctx.today) })), ...s };

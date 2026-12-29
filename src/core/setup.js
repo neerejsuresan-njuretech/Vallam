@@ -1,7 +1,7 @@
 // Company set-up, users and roles, settings, history, backup.
 import { op, view, BUILTIN_ROLES, DEFAULTS, MODULES, Ctx } from './engine.js';
 import { TABLES, MIGRATIONS } from './schema.js';
-import { fail, need, str, int, id, optId, bool, date, email, gstin, oneOf, STATES, money } from './util.js';
+import { fail, need, dayText, str, int, id, optId, bool, date, email, gstin, oneOf, STATES, money } from './util.js';
 
 // code, name, type, group, role, money account, control account
 const CHART = [
@@ -102,7 +102,7 @@ op('settings.save', 'admin:3', (ctx, a) => {
   const changed = Object.keys(c).filter((k) => JSON.stringify(c[k]) !== JSON.stringify(before[k]));
   if (changed.includes('state') && ctx.val("SELECT count(*) FROM docs WHERE type IN ('inv','bill') AND status = 'posted'")) fail('The state can’t change after invoices or bills are posted, because their GST depends on it.');
   saveSettings(ctx, c);
-  if (changed.length) ctx.log('settings.save', 'settings', null, `Settings changed: ${changed.join(', ')}`, Object.fromEntries(changed.filter((k) => k !== 'logo').map((k) => [k, [before[k], c[k]]])));
+  if (changed.length) ctx.log('settings.save', 'settings', null, `Settings changed: ${changed.join(', ').replace(/_/g, ' ')}`, Object.fromEntries(changed.filter((k) => k !== 'logo').map((k) => [k, [before[k], c[k]]])));
   return { ok: true };
 });
 view('series.list', 'admin:1', (ctx) => ctx.all('SELECT * FROM series ORDER BY yearly DESC, name'));
@@ -204,6 +204,6 @@ export function restoreCompany(db, backup, owner, now) {
       }
     }
     ctx.insert('members', { user_id: owner.id, name: owner.name, email: owner.email, role_id: 1, joined: ctx.now });
-    ctx.log('company.restore', 'company', null, `Restored from a backup made ${String(backup.at).slice(0, 10)}`);
+    ctx.log('company.restore', 'company', null, `Restored from a backup made ${dayText(String(backup.at).slice(0, 10))}`);
   });
 }

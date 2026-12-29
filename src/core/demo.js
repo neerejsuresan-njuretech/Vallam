@@ -1,7 +1,7 @@
 // A made-up company with half a year of business behind it, so every screen has something to show.
 // Every name, number and amount here is invented. Emails use example.com, which belongs to nobody.
 import { run } from './engine.js';
-import { addDays, addMonths, monthEnd, monthOf, monthStart, gstinCheckChar, weekday, fyStart } from './util.js';
+import { addDays, addMonths, monthEnd, monthOf, monthStart, monthText, gstinCheckChar, weekday, fyStart } from './util.js';
 
 const fakeGstin = (s) => s + gstinCheckChar(s);
 export function fillDemo(db, owner) {
@@ -13,6 +13,7 @@ export function fillDemo(db, owner) {
   const today = go('session').today, start = monthStart(addMonths(monthOf(today), -5)), Q = 1000, R = 100;
   db.tx(() => {
     on(start, 9);
+    db.run("INSERT INTO settings (key, value) VALUES ('demo', 'true') ON CONFLICT (key) DO UPDATE SET value = 'true'");
     go('settings.save', { name: 'Kayal Home Works (sample)', legal_name: 'Kayal Home Works (made-up company)', address: '12 Sample Street\nSample Nagar, Kozhikode 673000', state: '32', gstin: fakeGstin('32AAAAA0000A1Z'), phone: '00000 00000', email: 'hello@example.com', invoice_terms: 'Please pay by the due date. Goods can be returned within 7 days in their original packing.', bank_details: 'Sample Bank, account 000000000000, IFSC SAMP0000000', po_limit: 7500000, demo: true });
     const acc = Object.fromEntries(go('lists').accounts.map((a) => [a.role || a.name, a.id])), wh1 = go('lists').warehouses[0].id, wh2 = go('warehouses.save', { code: 'SHOP', name: 'Beach Road shop' }).id;
     const cat = Object.fromEntries(['Furniture', 'Lighting', 'Textiles', 'Materials', 'Services'].map((n) => [n, go('categories.save', { name: n }).id]));
@@ -55,7 +56,7 @@ export function fillDemo(db, owner) {
         on(d);
         for (const b of waitingBills.filter((x) => x.pay === d)) go('payments.save', { side: 'supplier', party_id: b.party, account_id: acc.bank, amount: b.total, mode: 'Bank transfer', ref: `UTR${100000 + rnd(900000)}`, date: d, matches: [{ kind: 'doc', id: b.id, amount: b.total }] });
         for (const b of waitingInv.filter((x) => x.pay === d)) go('payments.save', { side: 'customer', party_id: b.party, account_id: acc.bank, amount: b.total, mode: pick(['Bank transfer', 'UPI', 'Cheque']), ref: `REF${100000 + rnd(900000)}`, date: d, matches: [{ kind: 'doc', id: b.id, amount: b.total }] });
-        if (n === 3) go('money.entry', { type: 'spend', account_id: acc.bank, payee: 'Building owner', narration: `Rent for ${m}`, date: d, lines: [{ account_id: acc.Rent, amount: 4500000 }] });
+        if (n === 3) go('money.entry', { type: 'spend', account_id: acc.bank, payee: 'Building owner', narration: `Rent for ${monthText(m)}`, date: d, lines: [{ account_id: acc.Rent, amount: 4500000 }] });
         if (n === 9) go('money.entry', { type: 'spend', account_id: acc.bank, payee: 'Electricity and phone', narration: 'Monthly bills', date: d, lines: [{ account_id: acc['Electricity and water'], amount: 780000 + rnd(90000) }, { account_id: acc['Phone and internet'], amount: 236000, gst: 1800 }] });
         if (n === 6 || n === 18) { // restock: order, receive, get billed
           const need = go('stock.reorder').filter((x) => x.supplier_id), by = new Map();
@@ -114,10 +115,18 @@ export function fillDemo(db, owner) {
         go('assets.depreciate', { month: m });
         const owed = go('gst.settle', { month: m }).pay;
         const pay = addDays(monthEnd(m), 18);
-        if (owed && pay <= today) { on(pay); go('money.entry', { type: 'spend', account_id: acc.bank, payee: 'GST portal', narration: `GST for ${m}`, date: pay, lines: [{ account_id: acc.gst_due, amount: owed }] }); }
+        if (owed && pay <= today) { on(pay); go('money.entry', { type: 'spend', account_id: acc.bank, payee: 'GST portal', narration: `GST for ${monthText(m)}`, date: pay, lines: [{ account_id: acc.gst_due, amount: owed }] }); }
       }
     }
     on(today, 10);
+    const marks = [];
+    for (let d = monthStart(monthOf(today)); d < today; d = addDays(d, 1)) if (weekday(d) !== 0) emp.forEach((e, i) => marks.push({ employee_id: e, date: d, status: i === 2 && d.endsWith('-09') ? 'H' : i === 0 && d.endsWith('-16') ? 'A' : 'P' }));
+    if (marks.length) go('attendance.mark', { rows: marks });
+    const y = fyStart(today, 4).slice(0, 4);
+    for (const [date, name] of [[`${y}-08-15`, 'Independence Day'], [`${y}-10-02`, 'Gandhi Jayanti'], [`${y}-12-25`, 'Christmas'], [`${+y + 1}-01-26`, 'Republic Day']]) go('holidays.save', { date, name });
+    const plan = { 'Sales of goods': 60000000, 'Sales of services': 1500000, 'Cost of goods sold': 35000000, 'Salaries and wages': 15800000, Rent: 4500000, Travel: 300000 }, rows = [];
+    for (const a of go('accounts.list')) if (plan[a.name]) for (let k = 0; k < 12; k++) rows.push({ account_id: a.id, month: addMonths(`${y}-04`, k), amount: plan[a.name] });
+    go('budgets.save', { rows });
     const lt = go('lists').leave_types, soon = addDays(today, 4 + (weekday(addDays(today, 4)) === 0 ? 1 : 0));
     go('leave.ask', { employee_id: emp[1], type_id: lt[0].id, from_date: soon, to_date: soon, reason: 'Family function' });
     go('claims.save', { employee_id: emp[4], title: 'Site visit', lines: [{ account_id: acc.Travel, description: 'Bus and auto to the resort', amount: 84000, project_id: prj }, { account_id: acc['Office supplies'], description: 'Sample boards', amount: 126000 }] });

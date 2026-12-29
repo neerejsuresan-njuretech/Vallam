@@ -2,7 +2,7 @@
 import { op, view } from './engine.js';
 import { post, reverse, account } from './post.js';
 import { moneyAccount } from './accounts.js';
-import { fail, need, str, int, id, optId, bool, date, email, money, month, oneOf, sum, mulDiv, monthDays, monthStart, monthEnd, addDays, daysBetween, weekday, rupees, fyStart } from './util.js';
+import { fail, need, dayText, str, int, id, optId, bool, date, email, money, month, oneOf, sum, mulDiv, monthDays, monthText, monthStart, monthEnd, addDays, daysBetween, weekday, rupees, fyStart } from './util.js';
 
 const mine = (ctx) => ctx.val('SELECT id FROM employees WHERE user_id = ?', [ctx.user?.id ?? -1]);
 /** The employee a request is about: anyone for HR, otherwise only the person asking. */
@@ -74,7 +74,7 @@ op('leave.ask', ['self:2', 'staff:2'], (ctx, a) => {
   const b = leaveBalances(ctx, e.id, from).find((x) => x.id === t.id);
   if (t.paid && t.days && days > b.allowed - b.taken - b.waiting) fail(`Only ${(b.allowed - b.taken - b.waiting) / 2} days of ${t.name.toLowerCase()} are left. Use unpaid leave for the rest.`, 409);
   const n = ctx.insert('leaves', { employee_id: e.id, type_id: t.id, from_date: from, to_date: to, half, days, reason: str(a.reason, 'Reason', { max: 300 }), created_at: ctx.now });
-  ctx.log('leave.ask', 'leave', n, `${e.name} asked for ${days / 2} days of ${t.name.toLowerCase()} from ${from}`);
+  ctx.log('leave.ask', 'leave', n, `${e.name} asked for ${days / 2} ${days > 2 ? 'days' : 'day'} of ${t.name.toLowerCase()} from ${dayText(from)}`);
   return { id: n, days };
 });
 const manages = (ctx, emp) => { const me = mine(ctx); return me && emp.manager_id === me; };
@@ -95,7 +95,7 @@ op('leave.decide', ['self:2', 'staff:3'], (ctx, a) => {
     if (to === 'approved') ctx.run('INSERT INTO attendance (employee_id, date, status) VALUES (?, ?, ?) ON CONFLICT (employee_id, date) DO UPDATE SET status = excluded.status', [e.id, d, l.half ? 'H' : 'L']);
     else if (wasOn) ctx.run("DELETE FROM attendance WHERE employee_id = ? AND date = ? AND status IN ('L', 'H')", [e.id, d]);
   }
-  ctx.log('leave.decide', 'leave', l.id, `${e.name}’s leave from ${l.from_date} ${to}`);
+  ctx.log('leave.decide', 'leave', l.id, `${e.name}’s leave from ${dayText(l.from_date)} ${to}`);
 });
 view('leave.list', ['staff:1', 'self:1'], (ctx, a) => {
   const hr = ctx.can('staff', 1), me = mine(ctx) || -1, st = str(a.state, 'State');
@@ -114,8 +114,8 @@ op('attendance.mark', 'staff:2', (ctx, a) => {
   need(rows.length && rows.length <= 5000, 'Nothing to mark.');
   for (const r of rows) {
     const e = ctx.row('employees', id(r.employee_id, 'Staff member'), 'Staff member'), d = date(r.date, 'Date');
-    need(d >= e.joined && (!e.left_on || d <= e.left_on), `${e.name} wasn’t working here on ${d}.`);
-    if (ctx.get("SELECT 1 FROM payruns WHERE month = ? AND status IN ('approved', 'paid')", [d.slice(0, 7)])) fail(`Pay for ${d.slice(0, 7)} is already approved, so its attendance is closed.`);
+    need(d >= e.joined && (!e.left_on || d <= e.left_on), `${e.name} wasn’t working here on ${dayText(d)}.`);
+    if (ctx.get("SELECT 1 FROM payruns WHERE month = ? AND status IN ('approved', 'paid')", [d.slice(0, 7)])) fail(`Pay for ${monthText(d.slice(0, 7))} is already approved, so its attendance is closed.`);
     if (!r.status) ctx.run('DELETE FROM attendance WHERE employee_id = ? AND date = ?', [e.id, d]);
     else ctx.run('INSERT INTO attendance (employee_id, date, status) VALUES (?, ?, ?) ON CONFLICT (employee_id, date) DO UPDATE SET status = excluded.status', [e.id, d, oneOf(r.status, 'Mark', ['P', 'A', 'H', 'L', 'W'])]);
   }
@@ -158,19 +158,19 @@ function slip(ctx, e, m, extra) {
   const gone = 2 * ((e.joined > start ? daysBetween(start, e.joined) : 0) + (e.left_on && e.left_on < end ? daysBetween(e.left_on, end) : 0));
   const lop = Math.min(days * 2 - gone, extra?.lop ?? lostDays(ctx, e, m));
   const p = payFor(ctx.cfg, e, { days, lop, gone, bonus: extra?.bonus || 0, other: extra?.other || 0 });
-  need(p.net >= 0, `${e.name}’s deductions are more than the pay for ${m}.`);
+  need(p.net >= 0, `${e.name}’s deductions are more than the pay for ${monthText(m)}.`);
   return { days, lop, ...p, note: extra?.note || '' };
 }
 op('payroll.start', 'payroll:2', (ctx, a) => {
   const m = month(a.month, 'Month');
   need(m <= ctx.today.slice(0, 7), 'That month hasn’t started yet.');
-  need(!ctx.get("SELECT 1 FROM payruns WHERE month = ? AND status <> 'cancelled'", [m]), `Pay for ${m} is already started.`);
+  need(!ctx.get("SELECT 1 FROM payruns WHERE month = ? AND status <> 'cancelled'", [m]), `Pay for ${monthText(m)} is already started.`);
   const staff = ctx.all('SELECT * FROM employees WHERE joined <= ? AND (left_on IS NULL OR left_on >= ?) AND basic + hra + allowance > 0 AND (active = 1 OR left_on IS NOT NULL) ORDER BY name COLLATE NOCASE', [monthEnd(m), monthStart(m)]);
   need(staff.length, 'Nobody has pay set for that month. Add pay on each staff record first.');
   const n = ctx.insert('payruns', { month: m, created_by: ctx.who, created_at: ctx.now });
   for (const e of staff) ctx.insert('payslips', { payrun_id: n, employee_id: e.id, ...slip(ctx, e, m) });
   const s = total(ctx, n);
-  ctx.log('payroll.start', 'payrun', n, `Pay for ${m} worked out for ${staff.length} people: ${rupees(s.net)}`);
+  ctx.log('payroll.start', 'payrun', n, `Pay for ${monthText(m)} worked out for ${staff.length} people: ${rupees(s.net)}`);
   return { id: n };
 });
 op('payroll.edit', 'payroll:2', (ctx, a) => {
@@ -179,31 +179,31 @@ op('payroll.edit', 'payroll:2', (ctx, a) => {
   const x = slip(ctx, e, r.month, { lop: int(a.lop, 'Days lost', { min: 0, max: 62, def: s.lop }), bonus: money(a.bonus, 'Bonus', { def: s.bonus }), other: money(a.other, 'Other deduction', { def: s.other }), note: str(a.note ?? s.note, 'Note', { max: 200 }) });
   ctx.update('payslips', s.id, x);
   total(ctx, r.id);
-  ctx.log('payroll.edit', 'payrun', r.id, `${e.name}’s pay for ${r.month} changed to ${rupees(x.net)}`);
+  ctx.log('payroll.edit', 'payrun', r.id, `${e.name}’s pay for ${monthText(r.month)} changed to ${rupees(x.net)}`);
 });
 op('payroll.approve', 'payroll:3', (ctx, a) => {
   const r = ctx.row('payruns', id(a.id, 'Pay run'), 'Pay run');
   need(r.status === 'draft', `This pay run is already ${r.status}.`);
   const s = ctx.get('SELECT sum(gross) AS gross, sum(pf) AS pf, sum(er_pf) AS er_pf, sum(esi) AS esi, sum(er_esi) AS er_esi, sum(pt) AS pt, sum(tds) AS tds, sum(other) AS other, sum(net) AS net FROM payslips WHERE payrun_id = ?', [r.id]), d = monthEnd(r.month) > ctx.today ? ctx.today : monthEnd(r.month);
   // "Other" deductions reduce what the company spends on pay, such as recovering an advance or a loss.
-  post(ctx, { date: d, kind: 'payroll', docType: 'payrun', docId: r.id, narration: `Salaries for ${r.month}`, lines: [{ role: 'salaries', dr: s.gross - s.other }, { role: 'employer', dr: s.er_pf + s.er_esi }, { role: 'pf_due', cr: s.pf + s.er_pf }, { role: 'esi_due', cr: s.esi + s.er_esi }, { role: 'pt_due', cr: s.pt }, { role: 'tds_out', cr: s.tds }, { role: 'salary_due', cr: s.net }] });
+  post(ctx, { date: d, kind: 'payroll', docType: 'payrun', docId: r.id, narration: `Salaries for ${monthText(r.month)}`, lines: [{ role: 'salaries', dr: s.gross - s.other }, { role: 'employer', dr: s.er_pf + s.er_esi }, { role: 'pf_due', cr: s.pf + s.er_pf }, { role: 'esi_due', cr: s.esi + s.er_esi }, { role: 'pt_due', cr: s.pt }, { role: 'tds_out', cr: s.tds }, { role: 'salary_due', cr: s.net }] });
   ctx.update('payruns', r.id, { status: 'approved', approved_by: ctx.who });
-  ctx.log('payroll.approve', 'payrun', r.id, `Pay for ${r.month} approved: ${rupees(s.net)}`);
+  ctx.log('payroll.approve', 'payrun', r.id, `Pay for ${monthText(r.month)} approved: ${rupees(s.net)}`);
 });
 op('payroll.pay', ['payroll:3', 'accounts:3'], (ctx, a) => {
   const r = ctx.row('payruns', id(a.id, 'Pay run'), 'Pay run'), acc = moneyAccount(ctx, a.account_id), d = date(a.date, 'Date', { def: ctx.today });
   need(r.status === 'approved', r.status === 'draft' ? 'Approve the pay run first.' : `This pay run is already ${r.status}.`);
-  post(ctx, { date: d, kind: 'payroll', docType: 'payrun', docId: r.id, narration: `Salaries paid for ${r.month}`, lines: [{ role: 'salary_due', dr: r.net }, { account: acc.id, cr: r.net }] });
+  post(ctx, { date: d, kind: 'payroll', docType: 'payrun', docId: r.id, narration: `Salaries paid for ${monthText(r.month)}`, lines: [{ role: 'salary_due', dr: r.net }, { account: acc.id, cr: r.net }] });
   ctx.update('payruns', r.id, { status: 'paid', paid_on: d });
-  ctx.log('payroll.pay', 'payrun', r.id, `Pay for ${r.month} recorded as paid from ${acc.name}: ${rupees(r.net)}`);
+  ctx.log('payroll.pay', 'payrun', r.id, `Pay for ${monthText(r.month)} recorded as paid from ${acc.name}: ${rupees(r.net)}`);
 });
 op('payroll.cancel', 'payroll:3', (ctx, a) => {
   const r = ctx.row('payruns', id(a.id, 'Pay run'), 'Pay run');
   need(r.status !== 'cancelled', 'This pay run is already cancelled.');
   need(r.status !== 'paid' || str(a.reason, 'Reason'), 'Say why a paid run is being undone.');
-  reverse(ctx, 'payrun', r.id, ctx.today, str(a.reason, 'Reason', { max: 200 }) || `Pay for ${r.month} cancelled`);
+  reverse(ctx, 'payrun', r.id, ctx.today, str(a.reason, 'Reason', { max: 200 }) || `Pay for ${monthText(r.month)} cancelled`);
   ctx.update('payruns', r.id, { status: 'cancelled' });
-  ctx.log('payroll.cancel', 'payrun', r.id, `Pay for ${r.month} cancelled`);
+  ctx.log('payroll.cancel', 'payrun', r.id, `Pay for ${monthText(r.month)} cancelled`);
 });
 view('payroll.list', 'payroll:1', (ctx) => ctx.all('SELECT r.*, (SELECT count(*) FROM payslips WHERE payrun_id = r.id) AS people FROM payruns r ORDER BY r.month DESC, r.id DESC LIMIT 200'));
 view('payroll.get', 'payroll:1', (ctx, a) => {
@@ -223,7 +223,7 @@ op('claims.save', ['self:2', 'staff:2'], (ctx, a) => {
   const lines = a.lines.map((l, i) => {
     const acc = ctx.row('accounts', id(l.account_id, `Kind of expense on line ${i + 1}`), 'Account');
     need(acc.type === 'expense' && !acc.control, `${acc.name} isn’t an expense.`);
-    return { date: date(l.date, `Date on line ${i + 1}`, { def: d }), account_id: acc.id, description: str(l.description, `What line ${i + 1} was for`, { req: true, max: 200 }), amount: money(l.amount, `Amount on line ${i + 1}`, { min: 1 }), project_id: optId(l.project_id, 'Project') };
+    return { date: date(l.date, `Date on line ${i + 1}`, { def: d }), account_id: acc.id, description: str(l.description, `What line ${i + 1} was for`, { max: 200 }) || acc.name, amount: money(l.amount, `Amount on line ${i + 1}`, { min: 1 }), project_id: optId(l.project_id, 'Project') };
   });
   const n = ctx.insert('claims', { no: ctx.number('claim', d), employee_id: e.id, date: d, title: str(a.title, 'Title', { req: true, max: 120 }), total: sum(lines, 'amount'), created_at: ctx.now });
   for (const l of lines) ctx.insert('claim_lines', { claim_id: n, ...l });

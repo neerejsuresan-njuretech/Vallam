@@ -3,7 +3,7 @@
 // Settings come from the environment: PORT, HOST, DATA (folder for the databases), SIGNUP (first, open or closed), TRUST_PROXY (1 when behind a proxy that sets x-forwarded-*).
 import { createServer } from 'node:http';
 import { readFile, stat, mkdir, readdir, rm, writeFile, rename } from 'node:fs/promises';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join, extname, normalize, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
@@ -31,8 +31,10 @@ export function makeHost({ data, signup = 'first' }) {
     try {
       if (method === 'create') {
         const d = db(id, true);
-        if (a.backup) restoreCompany(d, a.backup, a.owner);
-        else { createCompany(d, a); if (a.demo) fillDemo(d, a.owner); }
+        try {
+          if (a.backup) restoreCompany(d, a.backup, a.owner);
+          else { createCompany(d, a); if (a.demo) fillDemo(d, a.owner); }
+        } catch (e) { d.close(); open.delete(id); for (const x of ['', '-wal', '-shm']) rmSync(file(id) + x, { force: true }); throw e; }
         return { ok: true };
       }
       return run(db(id), a.user, a.op, a.args);
@@ -83,6 +85,7 @@ export function serve({ data, port = 8080, hostName = '127.0.0.1', signup, trust
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.umask(0o077); // the data folder is for this account only
   const data = resolve(process.env.DATA || join(ROOT, 'data')), [cmd, arg] = process.argv.slice(2);
   if (cmd === 'reset-password') {
     const h = makeHost({ data }), t = await h.directory.makeReset(String(arg || '').toLowerCase());

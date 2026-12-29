@@ -4,7 +4,7 @@ import { post, reverseJournal, account } from './post.js';
 import { saveDoc } from './docs.js';
 import { saveParty } from './parties.js';
 import { moneyAccount } from './accounts.js';
-import { fail, need, str, int, id, optId, bool, date, email, money, month, oneOf, sum, mulDiv, monthEnd, monthOf, addMonths, rupees } from './util.js';
+import { fail, need, str, int, id, optId, bool, date, email, money, month, oneOf, sum, mulDiv, monthEnd, monthOf, monthText, addMonths, rupees } from './util.js';
 
 const mine = (ctx) => ctx.val('SELECT id FROM employees WHERE user_id = ?', [ctx.user?.id ?? -1]);
 
@@ -187,12 +187,12 @@ op('assets.depreciate', 'assets:3', (ctx, a) => {
     for (const { x } of due) { x.last_dep = k; ctx.update('assets', x.id, { last_dep: k }); }
     if (!t) continue;
     const d = monthEnd(k) > ctx.today ? ctx.today : monthEnd(k);
-    const j = post(ctx, { date: d, kind: 'depreciation', docType: 'dep', narration: `Depreciation for ${k}`, lines: [{ role: 'dep', dr: t }, { role: 'acc_dep', cr: t }] });
+    const j = post(ctx, { date: d, kind: 'depreciation', docType: 'dep', narration: `Depreciation for ${monthText(k)}`, lines: [{ role: 'dep', dr: t }, { role: 'acc_dep', cr: t }] });
     for (const { x, v } of due) if (v) { x.accumulated += v; ctx.update('assets', x.id, { accumulated: x.accumulated }); ctx.insert('depreciation', { asset_id: x.id, month: k, amount: v, journal_id: j }); count++; }
     all += t;
   }
   need(count, 'Depreciation is already booked up to that month.');
-  ctx.log('assets.depreciate', 'asset', null, `Depreciation up to ${m} booked: ${rupees(all)}`);
+  ctx.log('assets.depreciate', 'asset', null, `Depreciation up to ${monthText(m)} booked: ${rupees(all)}`);
   return { total: all, entries: count };
 });
 op('assets.dispose', 'assets:3', (ctx, a) => {

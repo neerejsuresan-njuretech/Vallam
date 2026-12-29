@@ -1,7 +1,7 @@
 // Accounts: chart, manual entries, money in and out without a customer or supplier, bank matching, GST settling, budgets.
 import { op, view } from './engine.js';
 import { post, reverseJournal, account, openPeriod } from './post.js';
-import { fail, need, str, int, id, optId, bool, date, money, month, oneOf, sum, mulDiv, monthEnd, monthStart, rupees } from './util.js';
+import { fail, need, dayText, str, int, id, optId, bool, date, money, month, oneOf, sum, mulDiv, monthEnd, monthStart, monthText, rupees } from './util.js';
 
 export const balanceSql = 'coalesce(sum(l.debit), 0) - coalesce(sum(l.credit), 0)';
 
@@ -99,7 +99,7 @@ op('money.entry', 'accounts:2', (ctx, a) => {
     total += amt;
   }
   lines.push({ account: bank.id, cr: s * total });
-  const narration = [str(a.payee, 'Name', { max: 120 }), str(a.narration, 'What it is for', { max: 300 }), a.ref ? `Ref ${str(a.ref, 'Reference', { max: 60 })}` : ''].filter(Boolean).join(' · ');
+  const narration = [str(a.payee, 'Name', { max: 120 }), str(a.narration, 'What it is for', { max: 300 }), a.ref ? `Ref ${str(a.ref, 'Reference', { max: 60 })}` : ''].filter(Boolean).join(', ');
   need(narration, 'Say what it is for.');
   const j = post(ctx, { date: d, kind, narration, lines });
   ctx.log('money.entry', 'journal', j, `${kind === 'spend' ? 'Spent' : 'Received'} ${rupees(total)}: ${narration}`);
@@ -145,7 +145,7 @@ op('bank.match', 'accounts:2', (ctx, a) => {
     need(l.money, 'Only cash and bank lines can be matched.');
     ctx.run('UPDATE journal_lines SET cleared_on = ? WHERE id = ?', [on && (on < l.date ? l.date : on), n]);
   }
-  ctx.log('bank.match', 'bank', ids[0], `${ids.length} bank line${ids.length > 1 ? 's' : ''} ${on ? `matched to the statement of ${on}` : 'unmatched'}`);
+  ctx.log('bank.match', 'bank', ids[0], `${ids.length} bank line${ids.length > 1 ? 's' : ''} ${on ? `matched to the statement of ${dayText(on)}` : 'unmatched'}`);
 });
 /** Suggest matches for a bank statement: same amount, nearest date within 7 days, each line used once. */
 view('bank.suggest', 'accounts:1', (ctx, a) => {
@@ -189,8 +189,8 @@ op('gst.settle', 'accounts:3', (ctx, a) => {
   for (const u of g.used) lines.push({ role: `gst_in_${u.credit}`, cr: u.amount });
   lines.push({ role: 'gst_due', cr: g.pay });
   need(lines.some((l) => l.dr), 'There is no GST on sales to settle for this month.');
-  const j = post(ctx, { date: d, kind: 'gst', narration: `GST settled for ${m}`, lines });
-  ctx.log('gst.settle', 'journal', j, `GST settled for ${m}: ${rupees(g.pay)} to pay`);
+  const j = post(ctx, { date: d, kind: 'gst', narration: `GST settled for ${monthText(m)}`, lines });
+  ctx.log('gst.settle', 'journal', j, `GST settled for ${monthText(m)}: ${rupees(g.pay)} to pay`);
   return { id: j, ...g };
 });
 
