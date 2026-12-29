@@ -45,7 +45,7 @@ export async function handleApi(req, { directory, company, ip = '', log = consol
       return json({ ok: true, ...rest }, 200, set(token, 14 * 86400));
     }
     const user = await directory('resolve', sid || '');
-    if (!user) throw new AppError('Sign in first.', 401);
+    if (!user?.id) throw new AppError('Sign in first.', 401);
     if (auth) {
       if (!PRIVATE.includes(auth) || bearer) throw new AppError('Not found.', 404);
       const r = await directory(auth, user, body);

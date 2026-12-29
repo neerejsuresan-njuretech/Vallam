@@ -20,7 +20,7 @@ function adapt(ctx) {
 }
 // An error loses its extra fields on the way between objects, so results travel in an envelope.
 const wrap = async (fn) => {
-  try { return { ok: (await fn()) ?? { ok: true } }; } catch (raw) {
+  try { return { ok: (await fn()) ?? null }; } catch (raw) {
     const e = friendly(raw) || raw;
     if (!e.status) console.error(e);
     const { stack, ...extra } = e;

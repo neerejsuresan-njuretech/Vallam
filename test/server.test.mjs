@@ -8,8 +8,9 @@ import { serve } from '../src/server/node.js';
 import { totp } from '../src/core/directory.js';
 
 const data = mkdtempSync(join(tmpdir(), 'erp-test-'));
-const { server, host, port } = await serve({ data, port: 0, signup: 'first' }), base = `http://127.0.0.1:${port}`;
-test.after(() => { server.close(); server.closeAllConnections(); host.close(); rmSync(data, { recursive: true, force: true }); });
+// ERP_URL runs the same tests against an empty copy that is already up, such as "wrangler dev".
+const mine = process.env.ERP_URL ? null : await serve({ data, port: 0, signup: 'first' }), base = process.env.ERP_URL || `http://127.0.0.1:${mine.port}`;
+test.after(() => { mine?.server.close(); mine?.server.closeAllConnections(); mine?.host.close(); rmSync(data, { recursive: true, force: true }); });
 
 function person() {
   let cookie = '';
@@ -53,6 +54,7 @@ test('invitations, roles and one company not seeing another', async () => {
   for (const [op, args] of [['report.profit', {}], ['settings.save', { name: 'Mine' }], ['members.save', { id: me.user.id, role_id: 1 }], ['backup.export', {}], ['payroll.list', {}], ['journals.post', {}], ['members.join', {}]]) assert.equal((await b.op(cid, op, args)).status, 403, op);
   assert.equal((await b.auth('invite', { company: cid, email: 'c@example.com', role_id: 1 })).status, 403); assert.equal((await b.auth('createKey', { company: cid, name: 'k' })).status, 403); assert.equal((await b.auth('resetLink', { company: cid, user_id: 1 })).status, 403); assert.equal((await b.auth('createCompany', { company: { name: 'Mine' } })).status, 403);
   assert.equal((await b.op(cid, 'parties.save', { name: 'A buyer', is_customer: 1, state: '32' })).status, 200);
+  const sup = (await own.op(cid, 'parties.save', { name: 'A seller', is_supplier: 1, state: '32' })).body.id; assert.equal((await b.op(cid, 'parties.get', { id: sup })).body.payable, null, 'sales staff don’t see what suppliers are owed');
   await own.op(cid, 'members.save', { id: me.user.id, active: false }); assert.equal((await b.op(cid, 'session')).status, 403, 'access ends at once');
   await own.op(cid, 'members.save', { id: me.user.id, active: true, role_id: sales });
   // an admin who isn't an owner can't make owners or take one over
@@ -113,4 +115,4 @@ test('the same request sent twice counts once', async () => {
   const a = { name: 'Twice', is_customer: 1, state: '32', rid: 'r1' }, [x, y] = await Promise.all([own.op(cid, 'parties.save', a), own.op(cid, 'parties.save', a)]);
   assert.equal(x.body.id, y.body.id); assert.equal((await own.op(cid, 'parties.list', { q: 'Twice' })).body.length, 1);
 });
-test('data is on disk', () => { assert.equal(readdirSync(join(data, 'companies')).filter((f) => f.endsWith('.db')).length, 4, 'a backup that failed leaves nothing behind'); assert.ok(readdirSync(join(data, 'companies')).filter((f) => f.endsWith('.db')).every((f) => statSync(join(data, 'companies', f)).size > 0)); });
+test('data is on disk', { skip: !mine }, () => { assert.equal(readdirSync(join(data, 'companies')).filter((f) => f.endsWith('.db')).length, 4, 'a backup that failed leaves nothing behind'); assert.ok(readdirSync(join(data, 'companies')).filter((f) => f.endsWith('.db')).every((f) => statSync(join(data, 'companies', f)).size > 0)); });

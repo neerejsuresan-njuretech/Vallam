@@ -9,7 +9,7 @@ export { html, render, useState, useEffect, useRef, useMemo, useCallback, useLay
 const listeners = new Set();
 export const app = { session: null, lists: null, me: null, company: null, route: { parts: [], q: {} }, version: 0, busy: 0 };
 export const redraw = () => listeners.forEach((f) => f({}));
-export function useApp() { const [, set] = useState({}); useEffect(() => { listeners.add(set); return () => listeners.delete(set); }, []); return app; }
+export function useApp() { const [, set] = useState({}); useLayoutEffect(() => { listeners.add(set); return () => listeners.delete(set); }, []); return app; }
 export const can = (mod, level = 1) => (app.session?.me.perms[mod] || 0) >= level;
 export const cfg = () => app.session?.cfg || {};
 export const today = () => app.session?.today || new Date().toISOString().slice(0, 10);
@@ -223,10 +223,16 @@ export function Search({ value, onChange, placeholder = 'Search' }) {
 }
 /** The usual list screen: filters on top, the table, a button to add. */
 export function ListPage({ title, sub, name, args = {}, cols, link, onRow, acts, filters, search = true, empty, pick = (d) => d, foot, dim, above, file }) {
-  const { q } = app.route, r = useOp(name, { ...args, ...(q.q ? { q: q.q } : {}) }), rows = r.data ? pick(r.data) : [], all = cols.filter(Boolean);
+  const { q } = app.route, r = useOp(name, { ...args, ...(q.q ? { q: q.q } : {}) }), got = r.data ? (Array.isArray(r.data) ? r.data : r.data.rows || []) : [], rows = r.data ? pick(r.data) : [], all = cols.filter(Boolean);
   return html`<${Page} title=${title} sub=${sub} acts=${acts}>${above}<div class="bar">${filters}${search && html`<${Search} value=${q.q} onChange=${(x) => setQuery({ q: x })}/>`}<span class="grow"/>${file !== false && html`<${Export} name=${file || title} cols=${all} rows=${rows}/>`}</div>
-    <${Panel} flush><${Wait} r=${r}>${(d) => html`<${Table} cols=${all} rows=${rows} link=${link} onRow=${onRow} dim=${dim} foot=${foot?.(d)} empty=${q.q ? 'Nothing matches that.' : empty}/>`}<//><//><//>`;
+    <${Panel} flush><${Wait} r=${r}>${(d) => html`<${Table} cols=${all} rows=${rows} link=${link} onRow=${onRow} dim=${dim} foot=${foot?.(d)} empty=${q.q ? 'Nothing matches that.' : empty}/>`}<//><//>${args.limit && got.length >= args.limit && html`<p class="mute small" style="margin-top:8px">These are the newest ${args.limit.toLocaleString('en-IN')}. Search or change the dates to see older ones.</p>`}<//>`;
 }
+/** Financial years since the company started, for narrowing a long list. */
+export function Years() {
+  const { q } = app.route, y = +app.session.fy.slice(0, 4), rest = app.session.fy.slice(4), from = +(cfg().created || app.session.fy).slice(0, 4) - 3;
+  return html`<select style="width:auto" aria-label="Year" value=${q.fy || ''} onChange=${(e) => setQuery({ fy: e.target.value })}><option value="">Every year</option>${Array.from({ length: y - from + 1 }, (_, i) => y - i).map((n) => html`<option value=${n + rest}>${rest === '-01-01' ? n : `${n} to ${n + 1}`}</option>`)}</select>`;
+}
+export const yearRange = () => { const f = app.route.q.fy; return /^\d{4}-\d\d-01$/.test(f || '') ? { from: f, to: new Date(Date.parse(`${+f.slice(0, 4) + 1}${f.slice(4)}T00:00:00Z`) - 864e5).toISOString().slice(0, 10) } : {}; };
 export const Journals = ({ list }) => list?.length ? html`<${Panel} title="In the books"><ul class="hist">${list.map((j) => html`<li><a href="#" onClick=${(e) => { e.preventDefault(); showJournal(j.id); }}>${j.no}</a> <span class="mute">${day(j.date)}${j.kind === 'reversal' ? ', reversal' : ''}</span></li>`)}</ul><//>` : null;
 export const History = ({ list }) => list?.length ? html`<${Panel} title="History"><ul class="hist">${list.map((h) => html`<li>${h.summary}<small>${h.user_name}, ${when(h.at)}</small></li>`)}</ul><//>` : null;
 export const showJournal = (id) => open('Entry in the books', () => html`<${JournalView} id=${id}/>`, { size: 'wide' });

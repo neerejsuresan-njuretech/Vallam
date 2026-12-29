@@ -1,0 +1,11 @@
+{
+  // Settings for running the ERP on Cloudflare. "npx wrangler dev" tries it on this computer; "npx wrangler deploy" puts it live.
+  "name": "njure-erp",
+  "main": "src/server/worker.js",
+  "compatibility_date": "2026-11-01",
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+  "durable_objects": { "bindings": [{ "name": "COMPANY", "class_name": "CompanyBooks" }, { "name": "SIGNIN", "class_name": "SignIn" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["CompanyBooks", "SignIn"] }],
+  // first: only the first person can sign up, and invites the rest. open: anyone can. closed: nobody new without an invitation.
+  "vars": { "SIGNUP": "first" }
+}

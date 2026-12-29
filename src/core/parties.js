@@ -12,6 +12,8 @@ const balances = (ctx, ids) => {
 };
 export const partyBalance = (ctx, partyId) => balances(ctx, partyId).get(partyId) || { receivable: 0, payable: 0 };
 
+/** What someone may know of a customer's or supplier's balance: buying staff don't see sales, and the other way round. */
+const seen = (ctx, b) => { const all = ctx.can('accounts', 1) || ctx.can('reports', 1); return { receivable: all || ctx.can('sales', 1) ? b.receivable : null, payable: all || ctx.can('purchases', 1) ? b.payable : null }; };
 const seePerm = ['sales:1', 'purchases:1', 'crm:1', 'accounts:1', 'projects:1', 'reports:1'];
 view('parties.list', seePerm, (ctx, a) => {
   const where = ['1 = 1'], p = [];
@@ -20,12 +22,13 @@ view('parties.list', seePerm, (ctx, a) => {
   if (!bool(a.inactive)) where.push('active = 1');
   if (a.q) { where.push('(name LIKE ? OR code LIKE ? OR phone LIKE ? OR gstin LIKE ? OR contact LIKE ?)'); p.push(...Array(5).fill(`%${str(a.q, 'Search')}%`)); }
   const rows = ctx.all(`SELECT * FROM parties WHERE ${where.join(' AND ')} ORDER BY name COLLATE NOCASE LIMIT ?`, [...p, int(a.limit, 'Limit', { min: 1, max: 5000, def: 1000 })]), b = balances(ctx);
-  return rows.map((r) => ({ ...r, ...(b.get(r.id) || { receivable: 0, payable: 0 }) }));
+  return rows.map((r) => ({ ...r, ...seen(ctx, b.get(r.id) || { receivable: 0, payable: 0 }) }));
 });
 view('parties.get', seePerm, (ctx, a) => {
   const r = ctx.row('parties', id(a.id, 'Party'), 'Customer or supplier');
-  return { ...r, ...partyBalance(ctx, r.id), activities: ctx.all('SELECT * FROM activities WHERE party_id = ? ORDER BY id DESC LIMIT 50', [r.id]),
-    recent: ctx.all("SELECT id, type, no, date, due_date, status, total, settled FROM docs WHERE party_id = ? AND status <> 'draft' ORDER BY date DESC, id DESC LIMIT 30", [r.id]) };
+  const all = ctx.can('accounts', 1) || ctx.can('reports', 1), types = [...(all || ctx.can('sales', 1) ? ['quote', 'so', 'dn', 'inv', 'cn'] : []), ...(all || ctx.can('purchases', 1) ? ['po', 'grn', 'bill', 'dbn'] : [])];
+  return { ...r, ...seen(ctx, partyBalance(ctx, r.id)), activities: ctx.all('SELECT * FROM activities WHERE party_id = ? ORDER BY id DESC LIMIT 50', [r.id]),
+    recent: ctx.all("SELECT id, type, no, date, due_date, status, total, settled FROM docs WHERE party_id = ? AND status <> 'draft' AND type IN (SELECT value FROM json_each(?)) ORDER BY date DESC, id DESC LIMIT 30", [r.id, JSON.stringify(types)]) };
 });
 export function saveParty(ctx, a) {
   const old = a.id ? ctx.row('parties', id(a.id, 'Party'), 'Customer or supplier') : null, v = { ...old, ...a };

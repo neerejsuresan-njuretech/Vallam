@@ -71,7 +71,7 @@ function Top() {
 const Companies = () => html`${app.companies.map((c) => html`<button onClick=${() => { if (c.id !== app.company) { go('', { replace: true }); openCompany(c.id); } }}><${Icon} n=${c.id === app.company ? 'check' : 'building'}/>${c.name}</button>`)}${app.me.can_create && html`<button onClick=${() => { app.adding = true; redraw(); }}><${Icon} n="plus"/>Add a company</button>`}`;
 
 function Shell() {
-  return html`<div class="shell"><${Side}/><div class="main"><${Top}/>${cfg().demo && !globalThis.NJURE_LOCAL && html`<div class="demo">This is a sample company. Everyone and everything in it is made up.</div>`}<main><${Screen}/></main></div></div>`;
+  return html`<div class="shell"><${Side}/><div class="main"><${Top}/>${(globalThis.NJURE_LOCAL || cfg().demo) && html`<div class="demo">${globalThis.NJURE_LOCAL?.note || 'This is a sample company. Everyone and everything in it is made up.'}</div>`}<main><${Screen}/></main></div></div>`;
 }
 let status = null, down = null;
 function App() {
@@ -87,6 +87,8 @@ async function boot() {
   redraw();
 }
 try { const t = localStorage.getItem('erp-theme'); if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; } catch {}
-render(html`<${App}/>`, document.getElementById('app'));
+const at = document.getElementById('app');
+at.textContent = '';
+render(html`<${App}/>`, at);
 startRoutes();
 boot();

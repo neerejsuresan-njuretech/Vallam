@@ -64,6 +64,7 @@ op('journals.reverse', 'accounts:3', (ctx, a) => {
 view('journals.list', ['accounts:1', 'reports:1'], (ctx, a) => {
   const where = ['j.date BETWEEN ? AND ?'], p = [date(a.from, 'From', { def: ctx.fy }), date(a.to, 'To', { def: '2100-01-01' })];
   if (a.kind) { where.push('j.kind = ?'); p.push(str(a.kind, 'Kind')); }
+  if (a.money) where.push('EXISTS (SELECT 1 FROM journal_lines l JOIN accounts x ON x.id = l.account_id WHERE l.journal_id = j.id AND x.money = 1)');
   if (a.q) { where.push('(j.no LIKE ? OR j.narration LIKE ?)'); p.push(`%${a.q}%`, `%${a.q}%`); }
   return ctx.all(`SELECT j.*, (SELECT sum(debit) FROM journal_lines WHERE journal_id = j.id) AS amount FROM journals j WHERE ${where.join(' AND ')} ORDER BY j.date DESC, j.id DESC LIMIT ?`, [...p, int(a.limit, 'Limit', { min: 1, max: 5000, def: 500 })]);
 });
