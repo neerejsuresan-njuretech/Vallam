@@ -10,7 +10,7 @@
   // SETUP: the SHA-256 of a set-up code. Only whoever opens /#/setup/THE-CODE can be the first person. Until a real one is put here, nobody can sign up.
   // Make one: node -e "const c=require('crypto'),k=c.randomBytes(16).toString('hex');console.log(k,c.createHash('sha256').update(k).digest('hex'))"
   // Locked out later? Put a new one here and deploy again: its link lets the owner choose a new password, once.
-  "vars": { "SIGNUP": "first", "SETUP": "not set yet" },
+  "vars": { "SIGNUP": "first", "SETUP": "f49d959f9cccf0e3baa26534cba55c00d1fb486254c07d434da75a2ba1f1043a" },
   // One address only, the one set up in Cloudflare under the Worker's domains.
   "workers_dev": false,
   "preview_urls": false
