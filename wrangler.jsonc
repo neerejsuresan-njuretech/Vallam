@@ -6,11 +6,13 @@
   "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
   "durable_objects": { "bindings": [{ "name": "COMPANY", "class_name": "CompanyBooks" }, { "name": "SIGNIN", "class_name": "SignIn" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["CompanyBooks", "SignIn"] }],
-  // first: only the first person can sign up, and invites the rest. open: anyone can. closed: nobody new without an invitation.
-  // SETUP: the SHA-256 of a set-up code. Only whoever opens /#/setup/THE-CODE can be the first person. Until a real one is put here, nobody can sign up.
+  // OPERATOR: the email that runs this service and has the console. With it, anyone can sign up and companies have plans.
+  // Leave OPERATOR out for a copy that one business runs for itself; then SIGNUP says who may join: first, open or closed.
+  // SETUP: the SHA-256 of a set-up code. Only whoever opens /#/setup/THE-CODE can open the operator's account.
   // Make one: node -e "const c=require('crypto'),k=c.randomBytes(16).toString('hex');console.log(k,c.createHash('sha256').update(k).digest('hex'))"
-  // Locked out later? Put a new one here and deploy again: its link lets the owner choose a new password, once.
-  "vars": { "SIGNUP": "first", "SETUP": "f49d959f9cccf0e3baa26534cba55c00d1fb486254c07d434da75a2ba1f1043a" },
+  // Locked out later? Put a new one here and deploy again: its link lets the operator choose a new password, once.
+  // Kept as Secrets in Cloudflare, never here: RAZORPAY_WEBHOOK_SECRET, SMTP_USER, SMTP_PASS.
+  "vars": { "OPERATOR": "info@njuregroup.in", "SITE": "https://vallam.njuregroup.in", "SETUP": "b3115204e97a941f7d68f98fe00bfbd26a221506ecd1c08346cd412d4966ad94" },
   // One address only, the one set up in Cloudflare under the Worker's domains.
   "workers_dev": false,
   "preview_urls": false

@@ -12,7 +12,7 @@ self.addEventListener('fetch', (e) => {
       if (r.ok && r.type === 'basic') { const c = r.clone(); e.waitUntil(caches.open(KEEP).then((k) => k.put(e.request, c))); }
       return r;
     } catch (err) {
-      const old = await caches.match(e.request, { ignoreSearch: true }) || (e.request.mode === 'navigate' && await caches.match('/'));
+      const old = await caches.match(e.request, { ignoreSearch: true }) || (e.request.mode === 'navigate' && (await caches.match('/app') || await caches.match('/')));
       if (old) return old;
       throw err;
     }

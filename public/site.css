@@ -1,0 +1,23 @@
+/* Vallam's public pages. The fonts and colours are the app's own. */
+@import url(app.css);
+html,body{height:auto}html{scroll-behavior:smooth}body{font-size:17px;line-height:1.55;background:var(--panel)}
+.wrap{width:min(1120px,100% - 40px);margin-inline:auto}
+.nav{display:flex;align-items:center;gap:22px;padding:14px 0}.nav .brand{padding:0;margin-right:auto;color:var(--ink);text-decoration:none}.nav .brand img{width:42px;height:42px}.nav .brand small{color:var(--mute)}.nav>a:not(.btn):not(.brand){color:var(--ink);font-weight:550;font-size:15px}
+.btn.big{min-height:52px;padding:12px 24px;font-size:17px;border-radius:14px}
+.front{position:relative;overflow:hidden;isolation:isolate;background:linear-gradient(#fde9c8,#f9c784 62%,#2b8f8b 62%,#0b6167);color:#073b42;border-radius:0}
+.front .scene{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+.front .wrap{padding:min(9vw,84px) 0 330px}@media(min-width:861px){.front .wrap{padding-bottom:110px}}.front h1{font-size:clamp(42px,7.4vw,86px);line-height:.95;letter-spacing:-.025em;max-width:11ch;text-wrap:balance}.front p{font-size:clamp(17px,2vw,21px);font-weight:500;max-width:34ch;margin:20px 0 26px}
+.front .btn.p{background:#0b5a60;border-color:#0b5a60;color:#fff}.front .btn:not(.p){background:#ffffffd9;border-color:transparent;color:#073b42}
+.front.dim{color:#eaf7f5}
+section.s{padding:min(11vw,92px) 0}section.s h2{font-size:clamp(30px,4.4vw,50px);line-height:1;letter-spacing:-.015em;max-width:20ch;text-wrap:balance}.lead{color:var(--mute);max-width:60ch;margin:14px 0 0}
+.shot{display:block;width:100%;height:auto;border-radius:14px;border:1px solid var(--line);box-shadow:var(--shadow)}
+.pair{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,8fr);gap:min(5vw,56px);align-items:center}.pair.flip{grid-template-columns:minmax(0,8fr) minmax(0,5fr)}.pair.flip>:first-child{order:2}.pair p{color:var(--mute);margin:14px 0 0}
+.phone{max-width:300px;margin:auto;border-radius:30px;border:8px solid #062a30}
+.parts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:30px 40px;margin-top:38px}.parts h3{font-size:21px;display:flex;gap:10px;align-items:center}.parts h3 i{width:12px;height:12px;border-radius:4px;background:var(--c)}.parts p{color:var(--mute);margin:6px 0 0;font-size:16px}
+.teal{background:#073f47;color:#dff1ef}.teal .lead,.teal .parts p{color:#a9cfcd}.teal h2,.teal h3{color:#fff}
+.prices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:36px}.price1{border:1px solid var(--line2);border-radius:20px;padding:24px;display:flex;flex-direction:column;gap:6px;background:var(--panel)}.price1 h3{font-size:24px}.price1 .n{font:700 46px/1 Anek,Inter,sans-serif;letter-spacing:-.02em}.price1 .n small{font:500 15px Inter,sans-serif;color:var(--mute);letter-spacing:0}.price1 ul{list-style:none;margin:10px 0 18px;padding:0;display:grid;gap:7px;font-size:16px}.price1 .btn{margin-top:auto}.price1.mid{border:2px solid var(--brand)}
+.faq{margin-top:26px;border-top:1px solid var(--line)}.faq details{border-bottom:1px solid var(--line);padding:4px 0}.faq summary{cursor:pointer;font-weight:600;padding:14px 0}.faq p{color:var(--mute);max-width:68ch;margin:0 0 16px}
+.foot2{padding:34px 0 46px;display:flex;gap:10px 22px;flex-wrap:wrap;font-size:15px;color:var(--mute)}.foot2 span{margin-right:auto}
+.text{max-width:720px;padding:34px 0 70px}.text h1{font-size:44px;margin-bottom:8px}.text h2{font-size:24px;margin:30px 0 6px}.text p,.text li{margin:0 0 10px}
+@media(max-width:860px){.pair,.pair.flip,.prices{grid-template-columns:minmax(0,1fr)}.pair.flip>:first-child{order:0}.parts{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}.nav>a.hidey{display:none}}
+@media(max-width:560px){.parts{grid-template-columns:minmax(0,1fr)}.nav{gap:12px}.front .btn{width:100%}.front .wrap{padding-top:40px}}

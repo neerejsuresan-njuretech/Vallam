@@ -25,9 +25,38 @@ Put it behind https before people use it over the internet. Each company is one 
 
 Locked out? `node src/server/node.js reset-password you@example.com` prints a link that sets a new password.
 
-## Run it on Cloudflare
+## The service at vallam.njuregroup.in
 
-`wrangler.jsonc` is ready. `npx wrangler dev` tries it on your own computer, and `npx wrangler deploy` puts it live. Each company gets its own Durable Object with its own database. Before the first deploy, put the SHA-256 of a set-up code in `SETUP` in `wrangler.jsonc` (the file says how), so that nobody else can sign up as the owner. It has been live since 30 December 2026: every push to `main` on GitHub is built and put live by Cloudflare. After a deploy, open `/api/health?full`: `"ok": true` means that it can save, read and check passwords there.
+`wrangler.jsonc` runs Vallam as a service on Cloudflare: anyone can sign up, every company starts on the Free plan, and each has a Durable Object with a database of its own. It has been live since 30 December 2026, and every push to `main` on GitHub is built and put live by Cloudflare. After a deploy, open `/api/health?full`: `"ok": true` means that it can save, read and check passwords there.
+
+| | Free | Growth | Business |
+| --- | --- | --- | --- |
+| A month, for one company | ₹0 | ₹499 | ₹1,499 |
+| People | 2 | 10 | any number |
+| Invoices posted a month | 50 | any number | any number |
+
+These are the starting values in `src/core/cloud.js`. Change them in the console, not in the code. Paid time that runs out locks the company until it is renewed. An owner can still download a backup.
+
+- **Pages:** `/` is the front page, `/app` is Vallam itself, `/try/` is a sample company that runs inside the visitor's browser, and `/terms`, `/privacy` and `/refunds` are the policies. After changing `src/core` or `trial/`, run `node tools/site.mjs` to bring the sample up to date.
+- **Console:** `/app#/console`, only for the account whose email is `OPERATOR`. That account is opened with the set-up link (`/#/setup/THE-CODE`, see `wrangler.jsonc`). It shows companies, plans and payments, never anybody's books.
+
+### Taking payments with Razorpay
+
+Buyers pay on a Razorpay **payment page**. Razorpay then tells Vallam, and the plan opens by itself. No Razorpay API keys are used.
+
+1. Make a payment page with an amount field named **Amount** that the customer decides, and a required text field named **Vallam code**. Vallam fills in both. Don't rename them. Paste the page's address in the console, under Prices and settings.
+2. In Razorpay, Account & Settings, Webhooks: add `https://vallam.njuregroup.in/api/razorpay` for `payment.captured` and `refund.processed`, with a secret of your choice.
+3. In Cloudflare, add the same value to the `vallam` Worker as a **Secret** named `RAZORPAY_WEBHOOK_SECRET`. Never put it in this repository.
+
+A refund made in Razorpay takes the matching days back. A payment with a wrong code waits in the console to be matched.
+
+### Emails from the service
+
+Add `SMTP_USER` and `SMTP_PASS` as **Secrets** (a Gmail address and an app password; for another provider also `SMTP_HOST` and `SMTP_PORT`). With them, new people confirm their email, forgotten passwords are reset by email, and owners are told before a plan ends. Without them those three are off.
+
+### Trying the service on a computer
+
+`OPERATOR=you@example.com SETUP=<SHA-256 of a code> npm start`. Leave `OPERATOR` out and Vallam is a copy for one business, with no plans or limits.
 
 ## What is in it
 
@@ -71,8 +100,9 @@ public/          screens (plain JavaScript, no build step)
 src/core/        every rule of Vallam, the same on a computer, on Cloudflare and in the trial page
 src/server/      node.js for a computer, worker.js for Cloudflare, http.js shared by both
 android/         the Android app: one screen that shows the pages and adds files, printing and sharing
+src/core/cloud.js  plans, payments and the console: only used by the service
 trial/           a copy that runs wholly inside one web page (tools/trial.mjs puts it together)
-test/            npm test: 60 tests, among them 6,000 random actions with the books checked along the way
+test/            npm test, with 6,000 random actions with the books checked along the way
 test/screens/    the same work done through the real screens in a browser
 ```
 

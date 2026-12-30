@@ -17,6 +17,7 @@ import * as G from './pages/settings.js';
 import * as X from './pages/gst.js';
 import * as M from './pages/mail.js';
 import { Tax } from './pages/tax.js';
+import { Console, Locked, Ending } from './pages/plan.js';
 
 const doc = (type) => ({ '': () => html`<${T.DocList} type=${type}/>`, new: () => html`<${T.DocEdit} type=${type}/>`, ':id': (id) => html`<${T.DocView} type=${type} id=${id}/>`, ':id/edit': (id) => html`<${T.DocEdit} type=${type} id=${id}/>` });
 const one = (list, item) => ({ '': () => html`<${list}/>`, ':id': (id) => html`<${item} id=${id}/>` });
@@ -39,7 +40,7 @@ export const MENU = [
   ['reports', any('reports', 'accounts', 'sales', 'purchases', 'stock'), [['', null, { '': () => html`<${Q.ReportHome}/>` }], ...[['profit', Q.Profit], ['balance', Q.Balance], ['cash', Q.Cash], ['trial', Q.Trial], ['ledger', Q.Ledger], ['budget', Q.BudgetReport], ['trade', Q.Trade], ['ageing', Q.Ageing], ['statement', Q.Statement], ['stock', Q.StockValue], ['moves', Q.Moves]].map(([k, C]) => [k, null, { '': () => html`<${C}/>` }])]],
   ['mail', () => ['sales', 'purchases', 'accounts', 'payroll', 'admin'].some((x) => can(x, 2)), [['sent', 'Outbox', { '': () => html`<${M.Outbox}/>` }], ['words', 'Wording', { '': () => html`<${M.Words}/>` }], ['setup', 'Set-up', { '': () => html`<${M.SetUp}/>` }, () => can('admin')]]],
   ['self', any('self'), [['tasks', null, { '': () => html`<${P.Own}/>` }], ['tax', null, { '': () => html`<${Tax} own=${true}/>` }]]],
-  ['admin', any('admin'), [['company', null, { '': () => html`<${G.Company}/>` }], ['people', null, { '': () => html`<${G.PeopleTab}/>` }], ['roles', null, { '': () => html`<${G.Roles}/>` }], ['lists', null, { '': () => html`<${G.Lists}/>` }], ['import', null, { '': () => html`<${G.ImportTab}/>` }], ['backup', null, { '': () => html`<${G.Backup}/>` }], ['history', null, { '': () => html`<${G.HistoryTab}/>` }]]],
+  ['admin', any('admin'), [['company', null, { '': () => html`<${G.Company}/>` }], ['people', null, { '': () => html`<${G.PeopleTab}/>` }], ['roles', null, { '': () => html`<${G.Roles}/>` }], ['lists', null, { '': () => html`<${G.Lists}/>` }], ['import', null, { '': () => html`<${G.ImportTab}/>` }], ['backup', null, { '': () => html`<${G.Backup}/>` }], ['history', null, { '': () => html`<${G.HistoryTab}/>` }], ['plan', null, { '': () => html`<${G.Plan}/>` }, () => !!app.session?.plan && can('admin', 3)]]],
   ['account', () => true, [['', null, { '': () => html`<${G.Account}/>` }]]],
 ];
 const title = (m) => MODS[m[0]][0];
@@ -83,7 +84,7 @@ function Top() {
   return html`<header class="top"><button class="ic only-phone" aria-label="Menu" onClick=${() => { app.sideOpen = !app.sideOpen; redraw(); }}><${Icon} n="menu"/></button><${Find}/><span class="grow"/>${L?.tools && html`<${L.tools}/>`}
     ${!L && html`<div class="only-wide"><${Menu} icon="building" label="Company" text=${cfg().name.length > 26 ? cfg().name.slice(0, 25) + '…' : cfg().name}><${Companies}/><//></div>`}
     <button class="ic" aria-label=${dark() ? 'Light colours' : 'Dark colours'} onClick=${() => theme(dark() ? 'light' : 'dark')}><${Icon} n=${dark() ? 'sun' : 'moon'}/></button>
-    ${!L && html`<${Menu} icon="self" label="You"><div class="t"><b style="color:var(--ink)">${app.session.me.name}</b><br/>${app.session.me.role}, ${cfg().name}</div><hr/><div class="only-phone"><${Companies}/><hr/></div><${Link} to="account"><${Icon} n="shield"/>Your account<//>${phone && html`<button onClick=${() => phone.home()}><${Icon} n="building"/>Change where this app connects</button>`}<button onClick=${out}><${Icon} n="out"/>Sign out</button><//>`}</header>`;
+    ${!L && html`<${Menu} icon="self" label="You"><div class="t"><b style="color:var(--ink)">${app.session.me.name}</b><br/>${app.session.me.role}, ${cfg().name}</div><hr/><div class="only-phone"><${Companies}/><hr/></div><${Link} to="account"><${Icon} n="shield"/>Your account<//>${app.me.operator && html`<${Link} to="console"><${Icon} n="eye"/>Console<//>`}${phone && html`<button onClick=${() => phone.home()}><${Icon} n="building"/>Change where this app connects</button>`}<button onClick=${out}><${Icon} n="out"/>Sign out</button><//>`}</header>`;
 }
 const Companies = () => html`${app.companies.map((c) => html`<button onClick=${() => { if (c.id !== app.company) { go('', { replace: true }); openCompany(c.id); } }}><${Icon} n=${c.id === app.company ? 'check' : 'building'}/>${c.name}</button>`)}${app.me.can_create && html`<button onClick=${() => { app.adding = true; redraw(); }}><${Icon} n="plus"/>Add a company</button>`}`;
 
@@ -95,7 +96,7 @@ function Dock() {
   return html`<nav class="dock" aria-label="Quick">${b(MENU[0])}${mine[0] ? b(mine[0]) : html`<span/>`}${can1.length ? html`<button class="add" aria-label="Make something new" onClick=${add}><${Icon} n="plus"/></button>` : html`<span/>`}${mine[1] ? b(mine[1]) : html`<span/>`}<button onClick=${() => { app.sideOpen = !app.sideOpen; redraw(); }}><${Icon} n="menu"/>Menu</button></nav>`;
 }
 function Shell() {
-  return html`<div class="shell"><${Side}/><div class="main" style=${hue(app.route.parts[0] || '')}><${Top}/>${(globalThis.NJURE_LOCAL || cfg().demo) && html`<div class="demo">${globalThis.NJURE_LOCAL?.note || 'This is a sample company. Everyone and everything in it is made up.'}</div>`}<main><${Screen}/></main></div></div><${Dock}/>`;
+  return html`<div class="shell"><${Side}/><div class="main" style=${hue(app.route.parts[0] || '')}><${Top}/>${(globalThis.NJURE_LOCAL || cfg().demo) && html`<div class="demo">${globalThis.NJURE_LOCAL?.note || 'This is a sample company. Everyone and everything in it is made up.'}</div>`}<${Ending}/><main><${Screen}/></main></div></div><${Dock}/>`;
 }
 let status = null, down = null;
 function App() {
@@ -103,7 +104,7 @@ function App() {
   const [a, token] = app.route.parts;
   if (down) return html`<div class="empty"><h2>Vallam can’t be reached</h2><p>${down.message}</p><${Btn} onClick=${boot}>Try again<//></div>`;
   if (!status) return html`<div class="load"/>`;
-  return html`${app.busy > 0 && html`<div class="load"/>`}${a === 'reset' && token ? html`<${Reset} token=${token}/>` : a === 'join' && token ? html`<${Join} token=${token}/>` : a === 'setup' && token && !app.me ? html`<${Setup} key=${token} code=${token} status=${status}/>` : !app.me ? html`<${SignIn} status=${status}/>` : app.adding || !app.companies.length ? html`<${NewCompany} cancel=${app.companies.length ? () => { app.adding = false; redraw(); } : null}/>` : app.stuck ? html`<${Stuck}/>` : app.session && app.lists ? html`<${Shell}/>` : html`<div class="load"/>`}<${Layers}/>`;
+  return html`${app.busy > 0 && html`<div class="load"/>`}${a === 'reset' && token ? html`<${Reset} token=${token}/>` : a === 'join' && token ? html`<${Join} token=${token}/>` : a === 'setup' && token && !app.me ? html`<${Setup} key=${token} code=${token} status=${status}/>` : !app.me ? html`<${SignIn} status=${status}/>` : a === 'console' && app.me.operator ? html`<${Console}/>` : app.adding || !app.companies.length ? html`<${NewCompany} cancel=${app.companies.length ? () => { app.adding = false; redraw(); } : null}/>` : app.stuck ? html`<${Stuck}/>` : app.session?.plan && app.session.plan.state !== 'ok' ? html`<${Locked}/>` : app.session && app.lists ? html`<${Shell}/>` : html`<div class="load"/>`}<${Layers}/>`;
 }
 async function boot() {
   down = null;

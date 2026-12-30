@@ -73,44 +73,49 @@ export class Directory {
     Object.assign(this, { db, signup, setup: String(setup).trim().toLowerCase(), company, now });
     db.exec(SCHEMA);
   }
-  #limit(key, max, minutes, message) {
+  limit(key, max, minutes, message) {
     const t = this.now();
     this.db.run('DELETE FROM attempts WHERE at < ?', [t - DAY]);
     const n = this.db.get('SELECT count(*) AS n FROM attempts WHERE key = ? AND at > ?', [key, t - minutes * MIN]).n;
     if (n >= max) throw new AppError(message, 429);
   }
-  #note(key) { this.db.run('INSERT INTO attempts (key, at) VALUES (?, ?)', [key, this.now()]); }
+  note(key) { this.db.run('INSERT INTO attempts (key, at) VALUES (?, ?)', [key, this.now()]); }
   async #session(userId, kind = 'web', name = '', companyId = null) {
     const token = (kind === 'key' ? 'erp_' : '') + randomToken(), t = this.now();
     this.db.run('DELETE FROM sessions WHERE expires < ?', [t]);
     this.db.run('INSERT INTO sessions (hash, user_id, kind, name, company_id, created, seen, expires) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [await sha(token), userId, kind, name, companyId, t, t, kind === 'key' ? null : t + SESSION]);
     return token;
   }
+  /** Asks for the password again before something that can't be undone. */
+  checkPassword(user, password) { return this.#auth(password, this.#user(user.id)); }
+  // What a service with plans adds: is the company open, and is there a place for one more person? See cloud.js.
+  live() {}
+  async room() {}
   async #auth(password, user) { need(await checkPassword(String(password || ''), user.pass), 'That password isn’t right.', 403); }
   #user(id) { return this.db.get('SELECT * FROM users WHERE id = ?', [id]) || fail('Sign in again.', 401); }
 
   status() { const any = !!this.db.get('SELECT 1 FROM users LIMIT 1'), signup = this.signup === 'open' || (this.signup === 'first' && !any); return { signup, empty: !any, ...(signup && !any && this.setup ? { setup: true } : {}) }; }
   /** Proves that this copy can save, read back and do the heavy sum behind a password, which some hosts cut short. Six times an hour at most. */
   async health() {
-    this.#limit('health', 6, 60, 'Checked often enough for now. Try again in an hour.');
-    this.#note('health');
+    this.limit('health', 6, 60, 'Checked often enough for now. Try again in an hour.');
+    this.note('health');
     const t = Date.now(), sum = await stretch('a check, not a password', new Uint8Array(16));
     return { ok: !!this.db.get("SELECT 1 FROM attempts WHERE key = 'health'") && sum.length === 64, ms: Date.now() - t };
   }
-  async #setupCode(code, ip) {
-    this.#limit(`setup:${ip}`, 10, 60, 'Too many tries. Wait an hour, then try again.');
+  async setupCode(code, ip) {
+    this.limit(`setup:${ip}`, 10, 60, 'Too many tries. Wait an hour, then try again.');
     if (this.setup && equal(await sha(String(code || '').trim()), this.setup)) return;
-    this.#note(`setup:${ip}`);
+    this.note(`setup:${ip}`);
     fail('That set-up code isn’t right. Open the set-up link you were given, or copy the code from it.', 403);
   }
-  #setupUsed() { this.db.run("INSERT INTO secrets (name, value) VALUES ('setup', ?) ON CONFLICT DO UPDATE SET value = excluded.value", [this.setup]); }
+  setupUsed() { this.db.run("INSERT INTO secrets (name, value) VALUES ('setup', ?) ON CONFLICT DO UPDATE SET value = excluded.value", [this.setup]); }
   /** Opening a set-up link: the first person signs up with it; after that, only a code put in since then works, to set the owner's password. */
   async claim({ code, ip = '' }) {
-    await this.#setupCode(code, ip);
+    await this.setupCode(code, ip);
     const owner = this.db.get('SELECT email FROM users ORDER BY id LIMIT 1');
     if (!owner) return { first: true };
     need(this.db.get("SELECT value FROM secrets WHERE name = 'setup'")?.value !== this.setup, 'This set-up link has been used. Sign in instead.', 410);
-    this.#setupUsed();
+    this.setupUsed();
     return { reset: await this.makeReset(owner.email) };
   }
 
@@ -127,21 +132,22 @@ export class Directory {
   }
 
   async register({ email: e, name, password, invite, setup, ip = '' }) {
-    this.#limit(`reg:${ip}`, 10, 60, 'Too many new accounts from here. Try again in an hour.');
+    this.limit(`reg:${ip}`, 10, 60, 'Too many new accounts from here. Try again in an hour.');
     let inv = null;
     if (invite) {
       inv = await this.#invite(invite, 'join');
       e = inv.email;
+      await this.room(inv.company_id, e, false);
     } else need(this.status().signup, 'New accounts are by invitation here. Ask the person who runs Vallam.', 403);
     const claiming = !invite && !!this.status().setup;
-    if (claiming) await this.#setupCode(setup, ip);
+    if (claiming) await this.setupCode(setup, ip);
     e = email(e, 'Email', true);
     name = str(name, 'Your name', { req: true, max: 100 });
     goodPassword(password, e);
-    this.#note(`reg:${ip}`);
+    this.note(`reg:${ip}`);
     const pass = await hashPassword(password);
     if (this.db.get('SELECT 1 FROM users WHERE email = ?', [e])) fail(invite ? 'You already have an account with that email. Sign in, and open the invitation again.' : 'That email can’t be used for a new account. If it’s yours, sign in instead.', 409);
-    if (claiming) { need(this.status().setup, 'Someone with the set-up code has just signed up. Sign in instead.', 409); this.#setupUsed(); }
+    if (claiming) { need(this.status().setup, 'Someone with the set-up code has just signed up. Sign in instead.', 409); this.setupUsed(); }
     const u = this.db.get('INSERT INTO users (email, name, pass, created) VALUES (?, ?, ?, ?) RETURNING id', [e, name, pass, new Date(this.now()).toISOString()]);
     if (inv) await this.#join(inv, { id: u.id, email: e, name });
     return { token: await this.#session(u.id) };
@@ -149,14 +155,14 @@ export class Directory {
   async login({ email: e, password, code, ip = '' }) {
     e = String(e || '').trim().toLowerCase();
     const keys = [`in:${e}`, `ip:${ip}`], wait = 'Too many tries. Wait 15 minutes, then try again.';
-    this.#limit(keys[0], 8, 15, wait);
-    this.#limit(keys[1], 40, 15, wait);
+    this.limit(keys[0], 8, 15, wait);
+    this.limit(keys[1], 40, 15, wait);
     const u = this.db.get('SELECT * FROM users WHERE email = ?', [e]);
     const ok = u ? await checkPassword(String(password || ''), u.pass) : (await stretch(String(password || ''), new Uint8Array(16)), false);
-    if (!ok) { keys.forEach((k) => this.#note(k)); fail('That email and password don’t match.', 401); }
+    if (!ok) { keys.forEach((k) => this.note(k)); fail('That email and password don’t match.', 401); }
     if (u.totp) {
       if (!code) return { need_code: true };
-      if (!(await this.#code(u, code))) { keys.forEach((k) => this.#note(k)); fail('That code isn’t right. Codes change every 30 seconds.', 401, { need_code: true }); }
+      if (!(await this.#code(u, code))) { keys.forEach((k) => this.note(k)); fail('That code isn’t right. Codes change every 30 seconds.', 401, { need_code: true }); }
     }
     this.db.run('DELETE FROM attempts WHERE key = ?', [keys[0]]);
     return { token: await this.#session(u.id) };
@@ -238,6 +244,7 @@ export class Directory {
   async #admin(user, company, why) { this.#belongs(user, company); const s = await this.company(company, 'run', { user, op: 'session' }); need((s.me.perms.admin || 0) >= 3, why, 403); return s; }
   #letter(user, company, args) { return this.company(company, 'run', { user: { system: true, name: user.name }, op: 'mail.system', args: { ...args, by: user.name } }); }
   async mailSetup(user, { company, password, off, ...v }) {
+    this.live(company);
     await this.#admin(user, company, 'Your role doesn’t allow setting up email.');
     await this.company(company, 'run', { user: { system: true, name: user.name }, op: 'mail.setup_save', args: off ? { off: true } : { host: v.host, port: v.port, user: v.user, from: v.from, name: v.name, pass: password ? await this.#seal(str(password, 'Password', { max: 400 })) : undefined } });
   }
@@ -257,6 +264,7 @@ export class Directory {
     const s = await this.company(company, 'run', { user, op: 'session' });
     need((s.me.perms.admin || 0) >= 3, 'Your role doesn’t allow inviting people.', 403);
     need(role.id !== 1 || s.me.role === 'Owner', 'Only an owner can invite another owner.', 403);
+    await this.room(company, e);
     const token = randomToken(24);
     this.db.run('DELETE FROM invites WHERE (company_id = ? AND email = ?) OR expires < ?', [company, e, this.now()]);
     this.db.run("INSERT INTO invites (hash, kind, company_id, email, role_id, by_name, expires) VALUES (?, 'join', ?, ?, ?, ?, ?)", [await sha(token), company, e, role.id, user.name, this.now() + 7 * DAY]);
@@ -274,7 +282,7 @@ export class Directory {
     need((s.me.perms.admin || 0) >= 3, 'Your role doesn’t allow this.', 403);
     this.db.run('DELETE FROM invites WHERE company_id = ? AND substr(hash, 1, 12) = ?', [company, String(id)]);
   }
-  async inviteInfo({ token }) { const i = await this.#invite(token, 'join'); return { email: i.email, by: i.by_name, company: this.db.get('SELECT name FROM companies WHERE id = ?', [i.company_id])?.name, has_account: !!this.db.get('SELECT 1 FROM users WHERE email = ?', [i.email]) }; }
+  async inviteInfo({ token }) { const i = await this.#invite(token, 'join'); return { email: i.email, by: i.by_name, company: this.db.get('SELECT name FROM companies WHERE id = ?', [i.company_id])?.name, has_account: !!this.db.get('SELECT 1 FROM users WHERE email = ?', [i.email]), ...(this.plans ? { cloud: true } : {}) }; }
   async #join(inv, user) {
     this.db.run('DELETE FROM invites WHERE hash = ?', [inv.hash]);
     await this.company(inv.company_id, 'run', { user: { system: true, name: inv.by_name }, op: 'members.join', args: { user_id: user.id, name: user.name, email: user.email, role_id: inv.role_id } });
@@ -283,6 +291,7 @@ export class Directory {
   async accept(user, { token }) {
     const i = await this.#invite(token, 'join');
     need(i.email === user.email, `This invitation is for ${i.email}. Sign in with that email to use it.`, 403);
+    await this.room(i.company_id, i.email, false);
     await this.#join(i, user);
     return { company: i.company_id };
   }
@@ -297,25 +306,27 @@ export class Directory {
     return { token, sent, email: target.email };
   }
   /** Also used by the command line on a self-hosted copy, for an owner who is locked out. */
-  async makeReset(mail, by = 'The server') {
+  async makeReset(mail, by = 'The server', kind = 'reset') {
     need(this.db.get('SELECT 1 FROM users WHERE email = ?', [mail]), 'Nobody has that email.', 404);
     const token = randomToken(24);
-    this.db.run("DELETE FROM invites WHERE kind = 'reset' AND email = ?", [mail]);
-    this.db.run("INSERT INTO invites (hash, kind, email, by_name, expires) VALUES (?, 'reset', ?, ?, ?)", [await sha(token), mail, by, this.now() + DAY]);
+    this.db.run("DELETE FROM invites WHERE kind IN ('reset', 'forgot') AND email = ?", [mail]);
+    this.db.run("INSERT INTO invites (hash, kind, email, by_name, expires) VALUES (?, ?, ?, ?, ?)", [await sha(token), kind, mail, by, this.now() + DAY]);
     return token;
   }
   async reset({ token, password }) {
-    const i = await this.#invite(token, 'reset'), u = this.db.get('SELECT * FROM users WHERE email = ?', [i.email]);
+    const own = !!this.db.get("SELECT 1 FROM invites WHERE hash = ? AND kind = 'forgot'", [await sha(String(token || ''))]), i = await this.#invite(token, own ? 'forgot' : 'reset'), u = this.db.get('SELECT * FROM users WHERE email = ?', [i.email]);
     goodPassword(password, u.email);
     const pass = await hashPassword(password);
     this.db.run('DELETE FROM invites WHERE hash = ?', [i.hash]);
-    this.db.run('UPDATE users SET pass = ?, totp = NULL WHERE id = ?', [pass, u.id]);
-    this.db.run('DELETE FROM recovery WHERE user_id = ?', [u.id]);
+    this.db.run('UPDATE users SET pass = ? WHERE id = ?', [pass, u.id]);
+    // A link that somebody emailed to themselves leaves two-step sign-in on: reading their mail must not be enough to get in.
+    if (!own) { this.db.run('UPDATE users SET totp = NULL WHERE id = ?', [u.id]); this.db.run('DELETE FROM recovery WHERE user_id = ?', [u.id]); }
     this.db.run('DELETE FROM sessions WHERE user_id = ?', [u.id]);
     return { email: u.email };
   }
   async createKey(user, { company, name }) {
     this.#belongs(user, company);
+    this.live(company);
     const s = await this.company(company, 'run', { user, op: 'session' });
     need((s.me.perms.admin || 0) >= 3, 'Your role doesn’t allow making keys.', 403);
     return { token: await this.#session(user.id, 'key', str(name, 'Name', { req: true, max: 60 }), company) };

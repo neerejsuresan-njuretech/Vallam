@@ -194,6 +194,10 @@ export function postDoc(ctx, docId, a = {}) {
     const after = partyBalance(ctx, party.id).receivable + d.total;
     if (after > party.credit_limit && (ctx.cfg.block_credit || !bool(a.over_limit))) fail(`${party.name} would owe ${rupees(after)}, over their credit limit of ${rupees(party.credit_limit)}.`, 409, ctx.cfg.block_credit ? {} : { confirm: 'over_limit' });
   }
+  if (d.type === 'inv' && ctx.plan) { // counted by the day it is posted, so an old date doesn't get around it
+    const used = ctx.db.get("INSERT INTO counters (name, fy, last) VALUES ('plan:invoices', ?, 1) ON CONFLICT (name, fy) DO UPDATE SET last = last + 1 RETURNING last", [ctx.today.slice(0, 7)]).last;
+    if (ctx.plan.invoices && used > ctx.plan.invoices) fail(`The ${ctx.plan.name} plan has ${ctx.plan.invoices} invoices a month, and this month’s are used. Choose a bigger plan to post more now.`, 402);
+  }
   const no = d.no || ctx.number(d.type, d.date), P = d.project_id, mv = (l) => ({ date: d.date, type: d.type, id: d.id, line: l.id });
   const J = [], add = (key, dr, extra = {}) => { const x = J.find((y) => y.key === key); if (x) x.dr += dr; else J.push({ key, dr, project: P, ...extra }); };
   const role = (r, dr) => add('r:' + r, dr, { role: r }), acc = (n, dr) => add('a:' + n, dr, { account: n });

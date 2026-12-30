@@ -48,6 +48,7 @@ export class Ctx {
     this.user = user;
     this.now = now || new Date().toISOString();
     this.system = !!user?.system;
+    this.plan = user?.plan || null; // only on a service with plans: what this company may use
   }
   get cfg() {
     if (!this._cfg) {

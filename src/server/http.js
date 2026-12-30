@@ -1,7 +1,8 @@
 // The web API, the same on a computer and on Cloudflare. A host passes in:
 //   directory(method, ...args)     reaches the sign-in database
 //   company(id, method, args)      reaches one company's books
-import { PUBLIC, PRIVATE } from '../core/directory.js';
+import * as own from '../core/directory.js';
+import * as service from '../core/cloud.js';
 import { AppError } from '../core/util.js';
 
 export const SECURITY = {
@@ -10,8 +11,7 @@ export const SECURITY = {
 };
 const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body ?? { ok: true }), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...SECURITY, ...headers } });
 
-async function readBody(req, max) {
-  if (!(req.headers.get('content-type') || '').startsWith('application/json')) throw new AppError('Send JSON.', 415);
+async function readBytes(req, max) {
   if (+(req.headers.get('content-length') || 0) > max) throw new AppError('That is too large.', 413);
   const reader = req.body?.getReader(), parts = [];
   let size = 0;
@@ -24,13 +24,24 @@ async function readBody(req, max) {
   const all = new Uint8Array(size);
   let at = 0;
   for (const p of parts) { all.set(p, at); at += p.length; }
+  return all;
+}
+async function readBody(req, max) {
+  if (!(req.headers.get('content-type') || '').startsWith('application/json')) throw new AppError('Send JSON.', 415);
+  const all = await readBytes(req, max);
   try { return JSON.parse(new TextDecoder().decode(all) || '{}') || {}; } catch { throw new AppError('That isn’t valid JSON.'); }
 }
 
-export async function handleApi(req, { directory, company, ip = '', log = console.error }) {
+export async function handleApi(req, { directory, company, cloud = false, ip = '', log = console.error }) {
+  const { PUBLIC, PRIVATE } = cloud ? service : own;
   const url = new URL(req.url), https = url.protocol === 'https:', cookie = https ? '__Host-erp' : 'erp';
   try {
     if (url.pathname === '/api/health') return json(url.searchParams.has('full') ? await directory('health') : { ok: true });
+    if (cloud && url.pathname === '/api/plans' && req.method === 'GET') return json(await directory('plans'), 200, { 'cache-control': 'public, max-age=60' });
+    if (cloud && url.pathname === '/api/razorpay' && req.method === 'POST') { // signed by Razorpay, so it is read as it came
+      const b = await readBytes(req, 1e6);
+      return json(await directory('razorpay', new TextDecoder().decode(b), req.headers.get('x-razorpay-signature') || ''));
+    }
     if (req.method !== 'POST') throw new AppError('Not found.', 404);
     const origin = req.headers.get('origin');
     if (origin && new URL(origin).host !== url.host) throw new AppError('This request came from another site.', 403);
@@ -53,8 +64,8 @@ export async function handleApi(req, { directory, company, ip = '', log = consol
     }
     if (url.pathname === '/api/op') {
       const cid = String(body.company || user.company_id || '');
-      await directory('checkAccess', user, cid);
-      const r = await company(cid, 'run', { user: { id: user.id, name: user.name, email: user.email }, op: String(body.op || ''), args: body.args || {} });
+      const plan = await directory('checkAccess', user, cid, String(body.op || ''));
+      const r = await company(cid, 'run', { user: { id: user.id, name: user.name, email: user.email, ...(plan ? { plan } : {}) }, op: String(body.op || ''), args: body.args || {} });
       if (body.op === 'settings.save' && body.args?.name) await directory('renamed', cid, String(body.args.name));
       return json(r);
     }

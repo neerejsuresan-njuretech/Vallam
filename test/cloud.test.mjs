@@ -1,0 +1,104 @@
+// Vallam as a service: sign-up, plans and their limits, payments from Razorpay, the console, and leaving.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
+import { mkdtempSync, rmSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { serve } from '../src/server/node.js';
+import { sha } from '../src/core/directory.js';
+import * as site from '../tools/site.mjs';
+import { readFileSync } from 'node:fs';
+import { monthsOn } from '../src/core/cloud.js';
+
+const data = mkdtempSync(join(tmpdir(), 'vallam-cloud-')), code = 'c0de'.repeat(8), secret = 'whisper', letters = [], pass = 'tall green coconut', boss = 'runs@example.com', DAY = 864e5;
+const s = await serve({ data, port: 0, setup: await sha(code), cloud: { operator: boss, razorpay: secret, site: 'https://v.example', post: async (to, subject, body) => { letters.push({ to, subject, body }); } } }), base = `http://127.0.0.1:${s.port}`, dir = s.host.directory;
+test.after(() => { s.server.close(); s.server.closeAllConnections(); s.host.close(); rmSync(data, { recursive: true, force: true }); });
+function person() {
+  let cookie = '';
+  const post = async (path, body = {}) => { const r = await fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) }, body: JSON.stringify(body) }), set = r.headers.get('set-cookie'); if (set) cookie = set.split(';')[0]; return { status: r.status, body: await r.json() }; };
+  return { auth: (m, b) => post(`/api/auth/${m}`, b), op: (company, op, args) => post('/api/op', { company, op, args }) };
+}
+const ok = (r) => { assert.equal(r.status, 200, r.body.error); return r.body; };
+const join1 = async (email, name) => { const p = person(); ok(await p.auth('register', { email, name, password: pass })); ok(await p.auth('confirmSend')); ok(await p.auth('confirm', { code: /\d{6}/.exec(letters.at(-1).subject)[0] })); return p; };
+let n = 0;
+const paid = async (vallam, amount, { id = `pay_${++n}`, back = 0, event = 'payment.captured', key = secret, notes = { vallam_code: vallam } } = {}) => { const body = JSON.stringify({ event, payload: { payment: { entity: { id, amount, currency: 'INR', status: back === amount ? 'refunded' : 'captured', amount_refunded: back, notes } } } }), r = await fetch(`${base}/api/razorpay`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-razorpay-signature': createHmac('sha256', key).update(body).digest('hex') }, body }); return { status: r.status, body: await r.json(), id }; };
+const op = person(); let asha, cid;
+const until = (d) => dir.db.run('UPDATE subs SET until = ? WHERE company_id = ?', [d, cid]), sub = () => dir.db.get('SELECT * FROM subs WHERE company_id = ?', [cid]);
+
+test('only the holder of the set-up code gets the console', async () => {
+  assert.equal((await person().auth('register', { email: boss, name: 'Thief', password: pass })).status, 403);
+  assert.equal(ok(await op.auth('claim', { code })).email, boss);
+  ok(await op.auth('register', { email: boss, name: 'Boss', password: pass, setup: code })); assert.equal(ok(await op.auth('me')).operator, true); ok(await op.auth('consoleHome'));
+  assert.equal((await person().auth('claim', { code })).status, 410);
+});
+test('anyone can sign up, confirms their email, and starts on Free', async () => {
+  asha = person(); ok(await asha.auth('register', { email: 'asha@example.com', name: 'Asha', password: pass }));
+  assert.equal((await asha.auth('createCompany', { company: { name: 'One' } })).status, 403);
+  ok(await asha.auth('confirmSend')); assert.equal(letters.at(-1).to, 'asha@example.com'); assert.equal((await asha.auth('confirm', { code: 'x' })).status, 400); ok(await asha.auth('confirm', { code: /\d{6}/.exec(letters.at(-1).body)[0] }));
+  cid = ok(await asha.auth('createCompany', { company: { name: 'One' } })).id;
+  assert.equal(ok(await asha.op(cid, 'session')).plan.key, 'free'); assert.equal((await asha.auth('createCompany', { demo: true, company: { name: 'x' } })).status, 400);
+  for (const m of ['consoleHome', 'consoleList', 'consolePlan', 'consoleReset', 'consoleSettings', 'consoleMatch', 'consolePause', 'consoleCompany']) assert.equal((await asha.auth(m, { id: cid, plan: 'business' })).status, 404, m);
+  assert.equal((await asha.auth('razorpay', {})).status, 404); assert.equal((await asha.auth('daily', {})).status, 404); assert.equal((await op.op(cid, 'session')).status, 403, 'the console doesn’t open anybody’s books');
+});
+test('Free is for two people, counting invitations', async () => {
+  ok(await asha.auth('invite', { company: cid, email: 'biju@example.com', role_id: 3 })); assert.equal((await asha.auth('invite', { company: cid, email: 'c@example.com', role_id: 3 })).status, 402);
+  const i = ok(await asha.auth('invite', { company: cid, email: 'biju@example.com', role_id: 3 })), b = person(); ok(await b.auth('register', { invite: i.token, name: 'Biju', password: pass }));
+  assert.equal((await b.auth('billing', { company: cid })).status, 403); assert.equal((await b.auth('closeCompany', { company: cid, password: pass, name: 'One' })).status, 403);
+  // a place freed and filled can't be taken back by switching the first person on again
+  const id = ok(await asha.op(cid, 'members.list')).find((m) => m.name === 'Biju').id; ok(await asha.op(cid, 'members.save', { id, active: false })); const j = ok(await asha.auth('invite', { company: cid, email: 'd@example.com', role_id: 3 })); ok(await person().auth('register', { invite: j.token, name: 'Devi', password: pass }));
+  assert.equal((await asha.op(cid, 'members.save', { id, active: true })).status, 402);
+});
+test('Free stops at its invoices for the month, many at once included', async () => {
+  dir.db.run("INSERT INTO cloud (key, value) VALUES ('plans', ?)", [JSON.stringify({ free: { invoices: 3 } })]);
+  const c = ok(await asha.op(cid, 'parties.save', { name: 'Buyer', is_customer: 1, state: '32' })).id, i = ok(await asha.op(cid, 'items.save', { name: 'Fit', kind: 'service', hsn: '9987', gst: 1800, sale_price: 100 })).id, ids = [];
+  for (let k = 0; k < 5; k++) ids.push(ok(await asha.op(cid, 'sales.save', { type: 'inv', party_id: c, date: new Date().toISOString().slice(0, 10), lines: [{ item_id: i, qty: 1000, rate: 1000 }] })).id);
+  assert.deepEqual(ok(await asha.op(cid, 'bulk.run', { op: 'sales.post', rows: ids.map((id) => ({ id })) })).results.map((r) => !!r.error), [false, false, false, true, true]);
+  assert.equal((await asha.op(cid, 'sales.post', { id: ids[3] })).status, 402); assert.equal(ok(await asha.auth('billing', { company: cid })).use.invoices, 3); assert.equal(ok(await asha.op(cid, 'books.check')).ok, true);
+});
+test('paying opens the plan once, and only when Razorpay signed it', async () => {
+  assert.equal((await asha.auth('order', { company: cid, plan: 'growth', months: 1 })).status, 409, 'no payment page yet');
+  ok(await op.auth('consoleSettings', { page: 'https://pages.razorpay.com/vallam' })); assert.equal((await op.auth('consoleSettings', { page: 'https://evil.example/x' })).status, 400);
+  const o = ok(await asha.auth('order', { company: cid, plan: 'growth', months: 3 })), u = new URL(o.url); assert.equal(u.searchParams.get('amount'), '1497'); assert.equal(u.searchParams.get('vallam_code'), o.code);
+  assert.equal((await paid(o.code, 149700, { key: 'wrong' })).status, 401); assert.equal(sub().plan, 'free'); assert.equal((await paid('x', 100, { notes: { kurukku_code: 'x' } })).body.ok, 'not Vallam');
+  await paid(o.code, 149700, { id: 'pay_a' }); await paid(o.code, 149700, { id: 'pay_a' });
+  assert.equal(sub().plan, 'growth'); assert.ok(Math.abs(sub().until - monthsOn(Date.now(), 3)) < 60e3); assert.equal(ok(await asha.auth('billing', { company: cid })).payments.length, 1);
+  const o2 = ok(await asha.auth('order', { company: cid, plan: 'growth', months: 12 })), was = sub().until; await paid(o2.code, 49900, { id: 'pay_b' }); assert.equal(sub().until, monthsOn(was, 1), 'paying for one month of twelve gives one');
+});
+test('changing plan keeps the value of what is left, and refunds take time back', async () => {
+  until(Date.now() + 30 * DAY); const o = ok(await asha.auth('order', { company: cid, plan: 'business', months: 1 })); await paid(o.code, 149900, { id: 'pay_c' });
+  assert.equal(sub().plan, 'business'); const want = monthsOn(Date.now() + 30 * DAY * 499 / 1499, 1); assert.ok(Math.abs(sub().until - want) < 60e3);
+  const was = sub().until; await paid(o.code, 149900, { id: 'pay_c', back: 74950, event: 'refund.processed' }); const half = was - sub().until; assert.ok(half > 13 * DAY && half < 16 * DAY); await paid(o.code, 149900, { id: 'pay_c', back: 74950, event: 'refund.processed' }); assert.equal(was - sub().until, half, 'told twice, taken once');
+  await paid(o.code, 149900, { id: 'pay_c', back: 149900, event: 'refund.processed' }); assert.ok(sub().until > Date.now());
+});
+test('a payment with a wrong code waits in the console', async () => {
+  const p = await paid('VNOPE', 49900), h = ok(await op.auth('consoleHome')); assert.equal(h.check.length, 1); const was = sub(); ok(await op.auth('consoleMatch', { payment: p.id, id: cid, plan: was.plan, months: 1 }));
+  assert.equal(sub().until, monthsOn(was.until, 1)); assert.equal((await op.auth('consoleMatch', { payment: p.id, id: cid, plan: was.plan, months: 1 })).status, 409); assert.ok(h.settings.plans.free.invoices === 3 && ok(await op.auth('consoleHome')).taken > 0);
+});
+test('when paid time runs out the company is locked, except for its backup and paying', async () => {
+  until(Date.now() + 5 * DAY); letters.length = 0; await dir.daily(); await dir.daily(); assert.equal(letters.length, 1); assert.match(letters[0].subject, /ends on/);
+  until(Date.now() - 1000); await dir.daily(); assert.equal(letters.length, 2);
+  assert.equal((await asha.op(cid, 'items.list')).status, 402); assert.equal((await asha.op(cid, 'sales.save', {})).status, 402); assert.equal((await asha.auth('createKey', { company: cid, name: 'k' })).status, 402); assert.equal((await asha.auth('invite', { company: cid, email: 'z@example.com', role_id: 3 })).status, 402);
+  assert.equal(ok(await asha.op(cid, 'session')).plan.state, 'locked'); assert.equal(ok(await asha.op(cid, 'backup.export')).app, 'vallam');
+  const o = ok(await asha.auth('order', { company: cid, plan: 'growth', months: 1 })); await paid(o.code, 49900); ok(await asha.op(cid, 'items.list')); assert.ok(Math.abs(sub().until - monthsOn(Date.now(), 1)) < 60e3);
+});
+test('the console sets plans and pauses', async () => {
+  ok(await op.auth('consolePause', { id: cid, why: 'Checking a report' })); const r = await asha.op(cid, 'items.list'); assert.equal(r.status, 402); assert.match(r.body.error, /Checking a report/); ok(await asha.op(cid, 'backup.export')); assert.equal(ok(await op.auth('consoleList', { show: 'paused' })).rows.length, 1); ok(await op.auth('consolePause', { id: cid, why: '' }));
+  ok(await op.auth('consolePlan', { id: cid, plan: 'business', until: '' })); assert.equal(ok(await asha.op(cid, 'session')).plan.until, null); assert.equal((await asha.auth('order', { company: cid, plan: 'growth', months: 1 })).status, 409);
+  ok(await op.auth('consoleSettings', { plans: { growth: { price: 59900 } }, signup: false })); const p = await (await fetch(`${base}/api/plans`)).json(); assert.equal(p.plans.growth.price, 59900); assert.equal(p.plans.free.invoices, 3); assert.equal((await person().auth('register', { email: 'late@example.com', name: 'Late', password: pass })).status, 403); ok(await op.auth('consoleSettings', { signup: true }));
+});
+test('a forgotten password: the same answer for everyone, and two-step stays on', async () => {
+  letters.length = 0; assert.deepEqual(ok(await person().auth('forgot', { email: 'nobody@example.com' })), ok(await person().auth('forgot', { email: 'asha@example.com' }))); assert.equal(letters.length, 1);
+  const u = dir.db.get("SELECT id FROM users WHERE email = 'asha@example.com'"); dir.db.run('UPDATE users SET totp = ? WHERE id = ?', ['A'.repeat(32), u.id]);
+  ok(await person().auth('reset', { token: /reset\/(\w+)/.exec(letters[0].body)[1], password: 'seven yellow kites' })); assert.equal(ok(await person().auth('login', { email: 'asha@example.com', password: 'seven yellow kites' })).need_code, true);
+  dir.db.run('UPDATE users SET totp = NULL WHERE id = ?', [u.id]); ok(await asha.auth('login', { email: 'asha@example.com', password: 'seven yellow kites' }));
+});
+test('leaving erases what it says', async () => {
+  const pw = 'seven yellow kites', r = await asha.auth('closeAccount', { password: pw }); assert.equal(r.status, 409); assert.equal((await asha.auth('closeCompany', { company: cid, password: 'no', name: 'One' })).status, 403); assert.equal((await asha.auth('closeCompany', { company: cid, password: pw, name: 'Two' })).status, 400);
+  ok(await asha.auth('closeCompany', { company: cid, password: pw, name: 'one' })); assert.equal((await asha.op(cid, 'session')).status, 403); assert.equal(readdirSync(join(data, 'companies')).length, 0);
+  ok(await asha.auth('closeAccount', { password: pw })); assert.equal((await asha.auth('me')).status, 401); assert.equal((await person().auth('login', { email: 'asha@example.com', password: pw })).status, 401); assert.equal(dir.db.get("SELECT count(*) AS n FROM users WHERE email = 'asha@example.com'").n, 0); assert.equal((await op.auth('closeAccount', { password: pass })).status, 400);
+});
+test('the sample at /try has the same rules as Vallam', () => {
+  const at = (f) => readFileSync(new URL(`../public/try/${f}`, import.meta.url), 'utf8'), why = 'run: node tools/site.mjs';
+  assert.equal(at('start.js'), site.start(), why); assert.equal(at('index.html'), site.page(), why); for (const [f, t] of Object.entries(site.core())) assert.equal(at(`core/${f}`), t, `${f}: ${why}`);
+});

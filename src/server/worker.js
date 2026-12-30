@@ -3,9 +3,11 @@
 import { DurableObject } from 'cloudflare:workers';
 import { handleApi } from './http.js';
 import { Directory } from '../core/directory.js';
+import { Cloud } from '../core/cloud.js';
 import { run, friendly, openCompany, createCompany, restoreCompany } from '../core/index.js';
 import { fillDemo } from '../core/demo.js';
 import { emptyOutbox } from './smtp.js';
+import { poster } from './post.js';
 import { open } from './smtp-worker.js';
 
 const clean = (p) => p.map((v) => (v === undefined ? null : v === true ? 1 : v === false ? 0 : v));
@@ -42,6 +44,7 @@ export class CompanyBooks extends DurableObject {
   #system = { system: true, name: 'Vallam' };
   call(method, a = {}) {
     return wrap(async () => {
+      if (method === 'erase') { this.#db = null; await this.ctx.storage.deleteAlarm(); await this.ctx.storage.deleteAll(); return; }
       if (method !== 'create') { const r = run(this.db, a.user, a.op, a.args); if (/^(mail|bulk|settings)\./.test(a.op)) await this.#plan(); return r; }
       if (a.backup) restoreCompany(this.db, a.backup, a.owner);
       else { createCompany(this.db, a); if (a.demo) fillDemo(this.db, a.owner); }
@@ -65,8 +68,21 @@ export class CompanyBooks extends DurableObject {
 }
 export class SignIn extends DurableObject {
   #dir;
-  get dir() { return (this.#dir ??= new Directory(adapt(this.ctx), { signup: this.env.SIGNUP || 'first', setup: this.env.SETUP, company: reach(this.env) })); }
-  call(method, args) { return wrap(() => this.dir[method](...args)); }
+  get dir() {
+    const e = this.env, base = { setup: e.SETUP, company: reach(e) };
+    return (this.#dir ??= e.OPERATOR ? new Cloud(adapt(this.ctx), { ...base, operator: e.OPERATOR, site: e.SITE, razorpay: e.RAZORPAY_WEBHOOK_SECRET, post: poster(open, e), later: (p) => this.ctx.waitUntil(p) }) : new Directory(adapt(this.ctx), { ...base, signup: e.SIGNUP || 'first' }));
+  }
+  async call(method, args) {
+    const r = await wrap(() => this.dir[method](...args));
+    if (this.env.OPERATOR && !this.#woken) { this.#woken = true; if (await this.ctx.storage.getAlarm() === null) await this.ctx.storage.setAlarm(Date.now() + 36e5); }
+    return r;
+  }
+  #woken = false;
+  /** Every six hours: tells owners whose plan is about to end. */
+  async alarm() {
+    try { await this.dir.daily?.(); } catch (e) { console.error('Plans:', e.message); }
+    if (this.env.OPERATOR) await this.ctx.storage.setAlarm(Date.now() + 6 * 36e5);
+  }
 }
 
 export default {
@@ -74,6 +90,6 @@ export default {
     const url = new URL(req.url);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
     const directory = async (m, ...args) => unwrap(await env.SIGNIN.get(env.SIGNIN.idFromName('main')).call(m, args));
-    return handleApi(req, { directory, company: reach(env), ip: req.headers.get('cf-connecting-ip') || '' });
+    return handleApi(req, { directory, company: reach(env), cloud: !!env.OPERATOR, ip: req.headers.get('cf-connecting-ip') || '' });
   },
 };

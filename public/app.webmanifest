@@ -3,7 +3,7 @@
   "name": "Vallam",
   "short_name": "Vallam",
   "description": "Invoices, stock, accounts, GST, staff and projects on one set of books. By Njure Tech.",
-  "start_url": "/",
+  "start_url": "/app",
   "scope": "/",
   "display": "standalone",
   "background_color": "#0a5c63",
@@ -16,8 +16,8 @@
     { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
   ],
   "shortcuts": [
-    { "name": "New invoice", "url": "/#/sales/inv/new", "icons": [{ "src": "icons/192.png", "sizes": "192x192" }] },
-    { "name": "Counter sale", "url": "/#/sales/counter", "icons": [{ "src": "icons/192.png", "sizes": "192x192" }] },
-    { "name": "My work", "url": "/#/self/tasks", "icons": [{ "src": "icons/192.png", "sizes": "192x192" }] }
+    { "name": "New invoice", "url": "/app#/sales/inv/new", "icons": [{ "src": "icons/192.png", "sizes": "192x192" }] },
+    { "name": "Counter sale", "url": "/app#/sales/counter", "icons": [{ "src": "icons/192.png", "sizes": "192x192" }] },
+    { "name": "My work", "url": "/app#/self/tasks", "icons": [{ "src": "icons/192.png", "sizes": "192x192" }] }
   ]
 }

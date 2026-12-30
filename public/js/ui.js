@@ -42,7 +42,7 @@ export const setQuery = (q) => { const s = new URLSearchParams(Object.entries({ 
 // ---- talking to Vallam -----------------------------------------------------------------
 export async function op(name, args) {
   app.busy++; redraw();
-  try { return await api.op(app.company, name, args); } catch (e) { if (e.status === 401) { app.me = null; app.session = null; } throw e; } finally { app.busy--; redraw(); }
+  try { return await api.op(app.company, name, args); } catch (e) { if (e.status === 401) { app.me = null; app.session = null; } if (e.status === 402 && app.session?.plan?.state === 'ok') api.op(app.company, 'session').then((s) => { if (s.plan?.state !== 'ok') { app.session = s; redraw(); } }, () => {}); throw e; } finally { app.busy--; redraw(); }
 }
 export const touch = () => { app.version++; redraw(); };
 /** Load something and keep it fresh: it is asked for again after every change. */

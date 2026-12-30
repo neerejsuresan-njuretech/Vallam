@@ -90,7 +90,7 @@ view('session', 'any', (ctx) => {
   return {
     me: { id: ctx.user.id, name: ctx.user.name, email: ctx.user.email, role: ctx.member?.role || 'System', perms: ctx.perms || {}, employee_id: ctx.val('SELECT id FROM employees WHERE user_id = ?', [ctx.user.id ?? -1]) ?? null },
     today: ctx.today, fy: ctx.fy, modules: MODULES, states: Object.entries(STATES).sort((a, b) => a[1].localeCompare(b[1])),
-    cfg: { ...c, logo_pdf: !!c.logo_pdf },
+    cfg: { ...c, logo_pdf: !!c.logo_pdf }, ...(ctx.plan ? { plan: ctx.plan } : {}),
   };
 });
 /** Short lists that forms choose from. */
@@ -132,9 +132,12 @@ op('members.save', 'admin:3', (ctx, a) => {
   const role = ctx.row('roles', id(a.role_id ?? m.role_id, 'Role'), 'Role'), active = bool(a.active, !!m.active);
   if (role.id === 1 || m.role_id === 1) need(ctx.system || ctx.member.role_id === 1, 'Only an owner can change who is an owner.', 403);
   if ((role.id !== 1 || !active) && m.role_id === 1 && !ownersLeft(ctx, m.user_id)) fail('A company needs at least one owner.');
+  if (active && !m.active && ctx.plan?.users && ctx.val('SELECT count(*) FROM members WHERE active = 1') >= ctx.plan.users) fail(`The ${ctx.plan.name} plan is for ${ctx.plan.users} people. Choose a bigger plan to add more.`, 402);
   ctx.run('UPDATE members SET role_id = ?, active = ? WHERE user_id = ?', [role.id, active, m.user_id]);
   ctx.log('members.save', 'member', m.user_id, `${m.name}: ${active ? role.name : 'access removed'}`, { role: role.name, active });
 });
+/** How much of a plan is used. Only the service itself asks. */
+view('plan.use', 'admin:1', (ctx) => ({ users: ctx.val('SELECT count(*) FROM members WHERE active = 1'), invoices: ctx.val("SELECT last FROM counters WHERE name = 'plan:invoices' AND fy = ?", [ctx.today.slice(0, 7)]) || 0 }));
 /** Called by the sign-in service once somebody has accepted an invitation. */
 op('members.join', 'admin:3', (ctx, a) => {
   need(ctx.system, 'Not allowed.', 403);

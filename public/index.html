@@ -1,18 +1,52 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-IN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Vallam</title>
-<meta name="description" content="Vallam by Njure Tech: invoices, stock, accounts, GST, staff and projects on one set of books.">
+<title>Vallam: GST billing, stock, accounts and payroll</title>
+<meta name="description" content="Business software for Indian companies: GST invoices, stock, accounts, payroll and projects on one set of books. Free for two people.">
+<link rel="canonical" href="https://vallam.njuregroup.in/">
+<meta property="og:title" content="Vallam: GST billing, stock, accounts and payroll"><meta property="og:description" content="Business software for Indian companies: GST invoices, stock, accounts, payroll and projects on one set of books. Free for two people."><meta property="og:type" content="website"><meta property="og:image" content="https://vallam.njuregroup.in/shots/home.webp">
 <meta name="theme-color" content="#ffffff">
-<link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icons/apple-180.png">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Vallam">
-<link rel="manifest" href="app.webmanifest">
-<link rel="stylesheet" href="app.css">
-<script type="module" src="js/app.js"></script>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icons/apple-180.png">
+<link rel="manifest" href="/app.webmanifest">
+<link rel="preload" href="/app.css" as="style">
+<link rel="stylesheet" href="/site.css">
+<script type="module" src="/site.js"></script>
 </head>
-<body><div id="app"></div><noscript>Vallam needs JavaScript. Turn it on in your browser, then reload.</noscript></body>
+<body>
+<header class="wrap nav"><a class="brand" href="/"><img src="/icon.svg" alt="" width="42" height="42"><div>Vallam<small>by Njure Tech</small></div></a><a class="hidey" href="/#parts">What it does</a><a class="hidey" href="/#prices">Prices</a><a class="hidey" href="/try/">Sample</a><a class="btn" href="/app" data-in>Sign in</a></header>
+<main>
+<div class="front"><div id="sky" aria-hidden="true"></div><div class="wrap"><h1>Everyone in the business, rowing in time.</h1><p>Sales, stock, accounts, GST and payroll on one set of books. Vallam is Malayalam for boat.</p><div class="row"><a class="btn p big" href="/app#/signup">Start free</a><a class="btn big" href="/try/">Try a sample shop</a></div></div></div>
+<section class="s"><div class="wrap pair"><div><h2>Post an invoice once. The rest follows.</h2><p>The stock goes down, the customer owes you, the GST is worked out and the profit is up to date. Nobody types it a second time.</p></div><img class="shot" src="/shots/home.webp" width="1360" height="860" alt="Vallam's home page for a sample shop, with sales, money owed and things to do today"></div></section>
+<section class="s teal" id="parts"><div class="wrap"><h2>One place for the whole company</h2><p class="lead">Every plan has all of it.</p><div class="parts">
+<div><h3><i style="--c:#ffab70"></i>Sales</h3><p>Quotations, orders, deliveries, GST invoices, counter sales, and who still owes you.</p></div>
+<div><h3><i style="--c:#d79bf0"></i>Purchases</h3><p>Orders that wait for a yes, goods receipts, supplier bills and TDS.</p></div>
+<div><h3><i style="--c:#f0b45c"></i>Stock</h3><p>Several warehouses, counts, transfers, and a nudge when something runs low.</p></div>
+<div><h3><i style="--c:#7fd6a0"></i>Accounts</h3><p>Double entry, bank matching, budgets, profit and loss, and balance sheet.</p></div>
+<div><h3><i style="--c:#8fbcff"></i>GST</h3><p>Files for GSTR-1, GSTR-3B, e-invoices and e-way bills, ready to upload on the government portals.</p></div>
+<div><h3><i style="--c:#b7adff"></i>Staff and payroll</h3><p>Leave, attendance, PF, ESI, income tax on salaries, and payslips.</p></div>
+<div><h3><i style="--c:#a9bdd6"></i>Manufacturing</h3><p>Recipes, work orders, and what each batch really cost.</p></div>
+<div><h3><i style="--c:#7fcdec"></i>Projects</h3><p>Tasks, hours, cost and margin, and invoices made from the hours.</p></div>
+<div><h3><i style="--c:#ff9ac9"></i>Leads</h3><p>A board of who might buy, with the next step for each.</p></div>
+</div></div></section>
+<section class="s"><div class="wrap pair flip"><div><h2>GST papers without the retyping</h2><p>Vallam makes the return files from the invoices you have already posted and checks your bills against GSTR-2B. You upload the files on the portal and file there, signed in as your business.</p></div><img class="shot" src="/shots/invoice.webp" width="1360" height="860" loading="lazy" alt="A GST invoice in Vallam"></div></section>
+<section class="s" style="padding-top:0"><div class="wrap pair"><div><h2>The whole company in your pocket</h2><p>Open Vallam in your phone's browser and add it to the home screen. Sell at the counter, approve an order or mark attendance from wherever you are.</p></div><img class="shot phone" src="/shots/phone.webp" width="390" height="844" loading="lazy" alt="Vallam on a phone"></div></section>
+<section class="s" id="prices" style="padding-top:0"><div class="wrap"><h2>Start free. Pay when you grow.</h2><p class="lead" data-gst>Prices are for one company, before GST where it applies.</p><div class="prices">
+<div class="price1"><h3>Free</h3><div class="n"><span data-price="free">₹0</span></div><ul><li data-users="free">Up to 2 people</li><li data-invoices="free">50 invoices a month</li><li>Everything Vallam does</li></ul><a class="btn" href="/app#/signup">Start free</a></div>
+<div class="price1 mid"><h3>Growth</h3><div class="n"><span data-price="growth">₹499</span><small> a month</small></div><ul><li data-users="growth">Up to 10 people</li><li data-invoices="growth">Any number of invoices</li><li>Everything Vallam does</li></ul><a class="btn p" href="/app#/signup">Start free, then upgrade</a></div>
+<div class="price1"><h3>Business</h3><div class="n"><span data-price="business">₹1,499</span><small> a month</small></div><ul><li data-users="business">Any number of people</li><li data-invoices="business">Any number of invoices</li><li>Everything Vallam does</li></ul><a class="btn" href="/app#/signup">Start free, then upgrade</a></div>
+</div></div></section>
+<section class="s" style="padding-top:0"><div class="wrap"><h2>Before you start</h2><div class="faq">
+<details><summary>Can I take my data out?</summary><p>Yes. An owner can download everything as one file at any time, even after a paid plan has run out. Lists also save as files that open in Excel.</p></details>
+<details><summary>What happens if I don't renew?</summary><p>You get a week's warning inside Vallam. After the last day the company is locked until you renew. Nothing is deleted, and you can still download a backup.</p></details>
+<details><summary>How do I pay?</summary><p>On Razorpay's page, by UPI, card, net banking or wallet, for 1, 3, 6 or 12 months. Nothing renews by itself, so nothing is taken without you.</p></details>
+<details><summary>Who can see my books?</summary><p>Only the people you invite, each with the role you give them. Every company has a database of its own.</p></details>
+<details><summary>Does Vallam file my GST returns?</summary><p>No. It makes the files, and you upload them on the government portals. Check the rates and your first returns with your accountant.</p></details>
+<details><summary>Can I move from Excel?</summary><p>Yes. Customers, suppliers, items and opening balances can be brought in from CSV files, which Excel can save.</p></details>
+</div></div></section>
+</main>
+<footer class="wrap foot2"><span>Vallam by Njure Tech, Kozhikode, Kerala</span><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/refunds">Refunds</a><a href="mailto:info@njuregroup.in">info@njuregroup.in</a></footer>
+</body>
 </html>
