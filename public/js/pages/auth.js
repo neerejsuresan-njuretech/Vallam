@@ -5,7 +5,7 @@ import { STATES } from '../util.js';
 import { BRAND } from '../brand.js';
 import { Logo, Scene } from '../scene.js';
 
-const Frame = ({ title, children }) => html`<main class="auth"><div class="art"><${Scene} tall=${true}/><div class="say"><h2>${BRAND.line}</h2><p>Sales, stock, accounts, GST, staff and projects, all in one boat.</p></div></div><div class="in"><div class="panel"><div class="brand"><${Logo} size="46"/><div>${BRAND.name}<small>by ${BRAND.by}</small></div></div><h1 style="margin-bottom:14px">${title}</h1>${children}</div></div></main>`;
+export const Frame = ({ title, children }) => html`<main class="auth"><div class="art"><${Scene} tall=${true}/><div class="say"><h2>${BRAND.line}</h2><p>Sales, stock, accounts, GST, staff and projects, all in one boat.</p></div></div><div class="in"><div class="panel"><div class="brand"><${Logo} size="46"/><div>${BRAND.name}<small>by ${BRAND.by}</small></div></div><h1 style="margin-bottom:14px">${title}</h1>${children}</div></div></main>`;
 const T = (onClick, text) => html`<button type="button" class="btn t" style="padding-left:0" onClick=${onClick}>${text}</button>`;
 /** After signing in: find out who this is, then open their company. */
 export async function enter(company) {

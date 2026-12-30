@@ -4,7 +4,7 @@ import { html, app, can, today, useOp, change, tried, Btn, Link, money, day, mon
 const RG = { new: 'New regime', old: 'Old regime' }, thisYear = () => { const t = today(); return +t.slice(5, 7) >= 4 ? +t.slice(0, 4) : +t.slice(0, 4) - 1; };
 const YearPick = ({ y }) => html`<select aria-label="Tax year" style="width:auto" value=${y} onChange=${(e) => setQuery({ fy: e.target.value })}>${[1, 0, -1, -2, -3].map((n) => thisYear() + n).filter((n) => n >= 2025).map((n) => html`<option value=${n}>April ${n} to March ${n + 1}</option>`)}</select>`;
 const Known = ({ d }) => (d.known ? null : html`<${Note} kind="warn">Vallam only knows the rates for the years from April 2025 and April 2026. These figures use the same ones, so check them. You can change the rates in Settings.<//>`);
-export function Tax({ id, own }) { return id || own ? html`<${OnePerson} id=${id} own=${own}/>` : html`<${Everyone}/>`; }
+export function Tax({ id, own }) { return own && !app.session.me.employee_id ? html`<${Page} title="My income tax"><${Panel}><div class="empty"><h2>Your sign-in isn’t linked to a staff record yet</h2><p>Someone with staff rights can open your record under Staff and choose your sign-in there. Then your pay and the tax on it show here.</p></div><//><//>` : id || own ? html`<${OnePerson} id=${id} own=${own}/>` : html`<${Everyone}/>`; }
 
 function Everyone() {
   const { q } = app.route, y = +q.fy || thisYear(), view = q.show || '', r = useOp('tax.list', { fy: y }, !view), may = can('payroll', 2);

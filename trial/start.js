@@ -39,7 +39,7 @@ addEventListener('pagehide', save); document.addEventListener('visibilitychange'
 
 // ---- what the screens talk to, in place of the web server --------------------------------------------------
 const copy = (x) => JSON.parse(JSON.stringify(x ?? null));
-const READS = /\.(list|get|prefill|open|lines|suggest|position|month|mine|export|check|reorder|slip|entries|entry_get)$|^(session|lists|home|search|report\..*)$/;
+const READS = /\.(list|get|prefill|open|lines|suggest|position|month|mine|export|check|reorder|slip|entries|entry_get|draft|setup|words|quarter|bills)$|^(session|lists|home|overview|search|report\..*|paper\..*)$/;
 globalThis.NJURE_LOCAL = {
   async auth(method) {
     if (method === 'status') return { signup: false, empty: false };
@@ -61,7 +61,7 @@ async function start(kept) {
     if (old?.v === 1) try { db = openCompany(wrap(old.b)); run(db, OWNER, 'session', {}); } catch { db = null; }
     if (!db) { await new Promise((r) => setTimeout(r, 30)); fresh(); later(); }
   } catch (e) { console.error(e); say.textContent = 'This browser can’t run the trial. Try a newer browser, or a computer.'; return; }
-  const ui = await import('../public/js/ui.js'), { html, useState, app, go, redraw, ask, toast, host, Menu, Icon } = ui, { openCompany: reopen } = await import('../public/js/pages/auth.js');
+  const ui = await import('../public/js/ui.js'), { html, useState, app, go, redraw, ask, toast, host, Menu, Icon } = ui, { openCompany: reopen } = await import('../public/js/pages/auth.js'), { phone } = await import('../public/js/phone.js');
   ui.useMemoryRoutes();
   if (globalThis.claude?.use) host.print = null; // a page inside Claude can't print
   const files = globalThis.claude?.use?.('downloads'); // asked for early, never waited for
@@ -70,8 +70,8 @@ async function start(kept) {
   };
   const start = async (kind) => { if (!(await ask({ title: kind === 'empty' ? 'Start with an empty company?' : 'Bring back the sample company?', text: 'What you have done in this trial is cleared.', yes: 'Start again', danger: true }))) return; who = OWNER; fresh(kind); later(); go('', { replace: true }); app.me = await globalThis.NJURE_LOCAL.auth('me'); await reopen('trial'); };
   const be = async (id) => { const m = db.get('SELECT user_id AS id, name, email FROM members WHERE user_id = ?', [+id]); who = m; app.me = await globalThis.NJURE_LOCAL.auth('me'); go('', { replace: true }); await reopen('trial'); };
-  globalThis.NJURE_LOCAL.tools = () => { const all = db.all('SELECT m.user_id AS id, m.name, r.name AS role FROM members m JOIN roles r ON r.id = m.role_id WHERE m.active = 1 ORDER BY m.user_id'); return html`${all.length > 1 && html`<label class="row small nowrap" style="flex-wrap:nowrap;gap:6px"><span class="only-wide">View as</span><select aria-label="View as" style="width:auto;max-width:34vw" value=${who.id} onChange=${(e) => be(e.target.value)}>${all.map((m) => html`<option value=${m.id}>${m.role}: ${m.name}</option>`)}</select></label>`}<${Menu} icon="undo" label="Start again"><button onClick=${() => start()}><${Icon} n="refresh"/>Bring back the sample company</button><button onClick=${() => start('empty')}><${Icon} n="building"/>Start with an empty company</button><//>`; };
-  globalThis.NJURE_LOCAL.note = 'A trial with a made-up company. What you do stays in this browser, so please don’t enter real business details.';
+  globalThis.NJURE_LOCAL.tools = () => { const all = db.all('SELECT m.user_id AS id, m.name, r.name AS role FROM members m JOIN roles r ON r.id = m.role_id WHERE m.active = 1 ORDER BY m.user_id'); return html`${all.length > 1 && html`<label class="row small nowrap only-wide" style="flex-wrap:nowrap;gap:6px">View as<select aria-label="View as" style="width:auto;max-width:34vw" value=${who.id} onChange=${(e) => be(e.target.value)}>${all.map((m) => html`<option value=${m.id}>${m.role}: ${m.name}</option>`)}</select></label>`}<${Menu} icon="person" label="View as, or start again">${all.length > 1 && html`<div class="only-phone"><div class="t">View as</div>${all.map((m) => html`<button onClick=${() => be(m.id)}><${Icon} n=${m.id === who.id ? 'check' : 'self'}/>${m.role}</button>`)}<hr/></div>`}<button onClick=${() => start()}><${Icon} n="refresh"/>Bring back the sample company</button><button onClick=${() => start('empty')}><${Icon} n="building"/>Start with an empty company</button>${phone && html`<button onClick=${() => phone.home()}><${Icon} n="external"/>Open my own company</button>`}<//>`; };
+  globalThis.NJURE_LOCAL.note = phone ? 'The sample company. What you do stays on this phone.' : 'A trial with a made-up company. What you do stays in this browser, so please don’t enter real business details.';
   await import('../public/js/app.js');
   if (kept?.route) go(kept.route, { replace: true });
   globalThis.claude?.hot?.snapshot?.(() => ({ route: app.route.path }));

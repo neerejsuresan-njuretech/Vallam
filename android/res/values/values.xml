@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app_name">Vallam</string>
+  <color name="bar">#FFFFFF</color>
+  <color name="water">#0A5C63</color>
+  <style name="App" parent="@android:style/Theme.Material.Light.NoActionBar">
+    <item name="android:windowBackground">@color/bar</item>
+    <item name="android:colorAccent">#0B7570</item>
+    <item name="android:windowLightStatusBar">true</item>
+    <item name="android:statusBarColor">@color/bar</item>
+    <item name="android:navigationBarColor">@color/bar</item>
+  </style>
+</resources>

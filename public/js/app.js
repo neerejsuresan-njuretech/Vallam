@@ -1,6 +1,7 @@
 // Starts the screens: the menu, search, company switcher, and which page goes with which address.
 import { html, render, useState, useEffect, useRef, app, useApp, redraw, can, cfg, go, startRoutes, op, Icon, Btn, Link, open as openBox, Menu, Layers, Page, Panel, Chip, MODS, hue } from './ui.js';
 import { api } from './api.js';
+import { phone, bars } from './phone.js';
 import { BRAND } from './brand.js';
 import { Logo } from './scene.js';
 import { SignIn, Join, Reset, NewCompany, Stuck, enter, openCompany } from './pages/auth.js';
@@ -75,14 +76,14 @@ function Find() {
   const key = (e) => { if (!list) return; if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); move((x) => Math.max(0, Math.min(list.length - 1, x + (e.key === 'ArrowDown' ? 1 : -1)))); } else if (e.key === 'Enter' && list[at]) { go(list[at].link); clear(); e.target.blur(); } else if (e.key === 'Escape') clear(); };
   return html`<div class="find" ref=${box}><${Icon} n="search"/><input type="search" placeholder="Find or do anything" aria-label="Find anything" value=${q} onInput=${(e) => type(e.target.value)} onKeyDown=${key}/>${list && html`<div class="drop">${list.map((x, i) => html`<a href=${'#/' + x.link} class=${i === at ? 'on' : ''} onClick=${clear}>${x.m !== undefined && html`<span style="float:left;margin:3px 11px 0 0"><${Chip} m=${x.m}/></span>`}${x.text}<small>${[x.kind, x.sub].filter(Boolean).join(', ')}</small></a>`)}${!list.length && html`<div class="none">Nothing found.</div>`}</div>`}</div>`;
 }
-const theme = (t) => { document.documentElement.dataset.theme = t; try { localStorage.setItem('erp-theme', t); } catch {} redraw(); };
+const theme = (t) => { document.documentElement.dataset.theme = t; try { localStorage.setItem('erp-theme', t); } catch {} bars(dark()); redraw(); };
 const dark = () => (document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark';
 function Top() {
   const L = globalThis.NJURE_LOCAL, out = async () => { await api.auth('logout').catch(() => {}); app.me = null; app.session = null; app.company = null; redraw(); };
   return html`<header class="top"><button class="ic only-phone" aria-label="Menu" onClick=${() => { app.sideOpen = !app.sideOpen; redraw(); }}><${Icon} n="menu"/></button><${Find}/><span class="grow"/>${L?.tools && html`<${L.tools}/>`}
     ${!L && html`<div class="only-wide"><${Menu} icon="building" label="Company" text=${cfg().name.length > 26 ? cfg().name.slice(0, 25) + '…' : cfg().name}><${Companies}/><//></div>`}
     <button class="ic" aria-label=${dark() ? 'Light colours' : 'Dark colours'} onClick=${() => theme(dark() ? 'light' : 'dark')}><${Icon} n=${dark() ? 'sun' : 'moon'}/></button>
-    ${!L && html`<${Menu} icon="self" label="You"><div class="t"><b style="color:var(--ink)">${app.session.me.name}</b><br/>${app.session.me.role}, ${cfg().name}</div><hr/><div class="only-phone"><${Companies}/><hr/></div><${Link} to="account"><${Icon} n="shield"/>Your account<//><button onClick=${out}><${Icon} n="out"/>Sign out</button><//>`}</header>`;
+    ${!L && html`<${Menu} icon="self" label="You"><div class="t"><b style="color:var(--ink)">${app.session.me.name}</b><br/>${app.session.me.role}, ${cfg().name}</div><hr/><div class="only-phone"><${Companies}/><hr/></div><${Link} to="account"><${Icon} n="shield"/>Your account<//>${phone && html`<button onClick=${() => phone.home()}><${Icon} n="building"/>Change where this app connects</button>`}<button onClick=${out}><${Icon} n="out"/>Sign out</button><//>`}</header>`;
 }
 const Companies = () => html`${app.companies.map((c) => html`<button onClick=${() => { if (c.id !== app.company) { go('', { replace: true }); openCompany(c.id); } }}><${Icon} n=${c.id === app.company ? 'check' : 'building'}/>${c.name}</button>`)}${app.me.can_create && html`<button onClick=${() => { app.adding = true; redraw(); }}><${Icon} n="plus"/>Add a company</button>`}`;
 
@@ -110,8 +111,11 @@ async function boot() {
   redraw();
 }
 try { const t = localStorage.getItem('erp-theme'); if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; } catch {}
+bars(dark()); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => bars(dark()));
+if (!globalThis.NJURE_LOCAL && !phone && navigator.serviceWorker) navigator.serviceWorker.register('sw.js').catch(() => {}); // lets a phone or computer install it from the browser
 const at = document.getElementById('app');
 at.textContent = '';
 render(html`<${App}/>`, at);
 startRoutes();
+addEventListener('online', () => { if (down) boot(); });
 boot();

@@ -116,6 +116,13 @@ let toasts = [], modals = [], n = 0;
 const paint = new Set();
 const repaint = () => paint.forEach((f) => f({}));
 export function toast(text, kind = 'ok') { const t = { id: ++n, text, kind }; toasts = [...toasts.slice(-3), t]; repaint(); setTimeout(() => { toasts = toasts.filter((x) => x !== t); repaint(); }, kind === 'bad' ? 9000 : 4000); }
+/** The phone's own Back button: closes what is open, or goes one screen back. False when there is nowhere to go. */
+export function stepBack() {
+  if (modals.length) { const m = modals.at(-1); modals = modals.slice(0, -1); repaint(); m.end(undefined); m.from?.focus?.(); return true; }
+  if (app.sideOpen) { app.sideOpen = false; redraw(); return true; }
+  if (memory.on) { if (memory.at > 0) { land(memory.list[--memory.at]); return true; } if (app.route.path) { go('', { replace: true }); return true; } }
+  return false;
+}
 function closeAll() { modals.forEach((m) => m.end(undefined)); modals = []; repaint(); }
 /** Open a dialog. body(close) returns its content; close(value) shuts it. Resolves with that value. */
 export const open = (title, body, { size = '' } = {}) => new Promise((end) => {

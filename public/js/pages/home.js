@@ -11,7 +11,7 @@ export const QUICK = [
   { t: 'Stock entry', m: 'stock', icon: 'stock', to: 'stock/entries/new', ok: () => can('stock', 3) }, { t: 'Money in and out', m: 'accounts', icon: 'cash', to: 'accounts/money', ok: () => can('accounts', 2) }, { t: 'Leads', m: 'crm', icon: 'crm', to: 'crm/leads', ok: () => can('crm', 2) },
   { t: 'My leave and hours', m: 'self', icon: 'clock', to: 'self/tasks', ok: () => can('self', 2) && !!app.session?.me.employee_id },
 ];
-const words = (n, one) => { if (n === 1) return one; const at = { 'entry of hours to approve': 'entries of hours to approve', 'delivery to invoice': 'deliveries to invoice', 'item running low': 'items running low', 'sales order to deliver or invoice': 'sales orders to deliver or invoice', 'goods receipt without a bill': 'goods receipts without a bill' }; return at[one] || one.replace(/^(\S+(?: (?:invoice|order|request|claim))?)/, '$1s').replace(/^(lead|task|bill)s? /, '$1s '); };
+const words = (n, one) => { if (n === 1) return one; const at = { 'entry of hours to approve': 'entries of hours to approve', 'delivery to invoice': 'deliveries to invoice', 'item running low': 'items running low', 'sales order to deliver or invoice': 'sales orders to deliver or invoice', 'goods receipt without a bill': 'goods receipts without a bill', 'GST return to file, past its due date': 'GST returns to file, past their due date' }; return at[one] || one.replace(/^(\S+(?: (?:invoice|order|request|claim|return|bill))?)/, '$1s').replace(/^(lead|task|bill)s? /, '$1s '); };
 
 /** One or two bars a month on one scale, with a tooltip and a table. */
 export function Months({ title, list, a, b }) {

@@ -1,0 +1,6 @@
+<!-- Three settings that came after Android 6, for building with an older android.jar. The numbers are Android’s own. -->
+<resources>
+<attr name="dataExtractionRules" format="reference"/><public type="attr" name="dataExtractionRules" id="0x0101063e"/>
+<attr name="windowSplashScreenBackground" format="color"/><public type="attr" name="windowSplashScreenBackground" id="0x0101062c"/>
+<attr name="enableOnBackInvokedCallback" format="boolean"/><public type="attr" name="enableOnBackInvokedCallback" id="0x0101066c"/>
+</resources>
