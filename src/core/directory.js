@@ -90,6 +90,13 @@ export class Directory {
   #user(id) { return this.db.get('SELECT * FROM users WHERE id = ?', [id]) || fail('Sign in again.', 401); }
 
   status() { const any = !!this.db.get('SELECT 1 FROM users LIMIT 1'), signup = this.signup === 'open' || (this.signup === 'first' && !any); return { signup, empty: !any, ...(signup && !any && this.setup ? { setup: true } : {}) }; }
+  /** Proves that this copy can save, read back and do the heavy sum behind a password, which some hosts cut short. Six times an hour at most. */
+  async health() {
+    this.#limit('health', 6, 60, 'Checked often enough for now. Try again in an hour.');
+    this.#note('health');
+    const t = Date.now(), sum = await stretch('a check, not a password', new Uint8Array(16));
+    return { ok: !!this.db.get("SELECT 1 FROM attempts WHERE key = 'health'") && sum.length === 64, ms: Date.now() - t };
+  }
   async #setupCode(code, ip) {
     this.#limit(`setup:${ip}`, 10, 60, 'Too many tries. Wait an hour, then try again.');
     if (this.setup && equal(await sha(String(code || '').trim()), this.setup)) return;

@@ -30,7 +30,7 @@ async function readBody(req, max) {
 export async function handleApi(req, { directory, company, ip = '', log = console.error }) {
   const url = new URL(req.url), https = url.protocol === 'https:', cookie = https ? '__Host-erp' : 'erp';
   try {
-    if (url.pathname === '/api/health') return json({ ok: true });
+    if (url.pathname === '/api/health') return json(url.searchParams.has('full') ? await directory('health') : { ok: true });
     if (req.method !== 'POST') throw new AppError('Not found.', 404);
     const origin = req.headers.get('origin');
     if (origin && new URL(origin).host !== url.host) throw new AppError('This request came from another site.', 403);

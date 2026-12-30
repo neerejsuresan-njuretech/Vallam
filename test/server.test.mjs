@@ -70,6 +70,7 @@ test('requests from other sites, wrong types and oversized bodies are refused', 
   assert.equal((await own.post('/api/op', JSON.stringify({ company: cid, op: 'session', args: { x: 'y'.repeat(5e6) } }))).status, 413);
   assert.equal((await fetch(`${base}/api/op`)).status, 404); assert.equal((await own.op(cid, 'no.such')).status, 404); assert.equal((await own.op(cid, 'items.save', [])).status, 400);
   for (const p of ['/../package.json', '/%2e%2e/package.json', '/..%2f..%2fpackage.json', '/js/../../src/core/engine.js', '/.git/config']) assert.equal((await fetch(base + p)).status, 404, p);
+  const full = await (await fetch(`${base}/api/health?full`)).json(); assert.equal(full.ok, true); assert.equal((await person().auth('health')).status, 401, 'only as a page of its own');
   const r = await fetch(base + '/'); assert.match(r.headers.get('content-security-policy'), /script-src 'self'/); assert.equal(r.headers.get('x-frame-options'), 'DENY');
 });
 test('text from people stays text', async () => {
