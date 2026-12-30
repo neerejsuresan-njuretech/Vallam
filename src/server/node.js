@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Runs Vallam on one computer: node src/server/node.js
-// Settings come from the environment: PORT, HOST, DATA (folder for the databases), SIGNUP (first, open or closed), TRUST_PROXY (1 when behind a proxy that sets x-forwarded-*).
+// Settings come from the environment: PORT, HOST, DATA (folder for the databases), SIGNUP (first, open or closed), SETUP (the SHA-256 of a set-up code), TRUST_PROXY (1 when behind a proxy that sets x-forwarded-*).
 import { createServer } from 'node:http';
 import { readFile, stat, mkdir, readdir, rm, writeFile, rename } from 'node:fs/promises';
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
@@ -18,7 +18,7 @@ import { opener } from './smtp-node.js';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..'), PUBLIC = join(ROOT, 'public');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.ico': 'image/x-icon' };
 
-export function makeHost({ data, signup = 'first', mailCa }) {
+export function makeHost({ data, signup = 'first', setup, mailCa }) {
   mkdirSync(join(data, 'companies'), { recursive: true });
   const open = new Map(), waiting = new Set(), file = (id) => join(data, 'companies', `${id}.db`);
   const db = (id, create) => {
@@ -44,7 +44,7 @@ export function makeHost({ data, signup = 'first', mailCa }) {
       return r;
     } catch (e) { throw friendly(e) || e; }
   };
-  const dirDb = openDb(join(data, 'directory.db')), directory = new Directory(dirDb, { signup, company });
+  const dirDb = openDb(join(data, 'directory.db')), directory = new Directory(dirDb, { signup, setup, company });
   
   // Email goes out from here: at once for a company that has just written some, and every minute for the rest.
   const local = process.env.MAIL_ALLOW_LOCAL === '1', post = { going: false };
@@ -82,8 +82,8 @@ async function asset(path, req) {
   return new Response(req.method === 'HEAD' ? null : body, { headers: h });
 }
 
-export function serve({ data, port = 8080, hostName = '127.0.0.1', signup, trustProxy = false, mailCa }) {
-  const host = makeHost({ data, signup, mailCa });
+export function serve({ data, port = 8080, hostName = '127.0.0.1', signup, setup, trustProxy = false, mailCa }) {
+  const host = makeHost({ data, signup, setup, mailCa });
   const soon = setInterval(() => { if (host.waiting.size) host.outbox(); }, 1000), often = setInterval(() => host.outbox(true), 60e3);
   soon.unref(); often.unref();
   const server = createServer(async (q, s) => {
@@ -110,7 +110,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.log(`Open this address on Vallam within a day to set a new password:\n  /#/reset/${t}`);
     h.close();
   } else {
-    const hostName = process.env.HOST || '127.0.0.1', { host, port, server } = await serve({ data, hostName, port: +(process.env.PORT ?? 8080), signup: process.env.SIGNUP || 'first', trustProxy: process.env.TRUST_PROXY === '1' });
+    const hostName = process.env.HOST || '127.0.0.1', { host, port, server } = await serve({ data, hostName, port: +(process.env.PORT ?? 8080), signup: process.env.SIGNUP || 'first', setup: process.env.SETUP, trustProxy: process.env.TRUST_PROXY === '1' });
     console.log(`Vallam is running. Open http://${hostName === '0.0.0.0' ? 'localhost' : hostName}:${port}\nData is kept in ${data}`);
     const daily = () => backup(host, data).catch((e) => console.error('Daily copy failed:', e.message)).then(() => host.openAll());
     daily();

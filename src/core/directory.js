@@ -64,9 +64,13 @@ export async function totp(secret, step) {
 }
 
 export class Directory {
-  /** signup: "open" (anyone), "first" (only the first person, then by invitation) or "closed". company(id) reaches a company's books. */
-  constructor(db, { signup = 'first', company, now = () => Date.now() }) {
-    Object.assign(this, { db, signup, company, now });
+  /**
+   * signup: "open" (anyone), "first" (only the first person, then by invitation) or "closed". company(id) reaches a company's books.
+   * setup: the SHA-256 of a set-up code. With one, only whoever holds the code can be the first person, so a stranger who
+   * finds the address can't claim it. A new one put in later lets the owner set a new password, once.
+   */
+  constructor(db, { signup = 'first', setup = '', company, now = () => Date.now() }) {
+    Object.assign(this, { db, signup, setup: String(setup).trim().toLowerCase(), company, now });
     db.exec(SCHEMA);
   }
   #limit(key, max, minutes, message) {
@@ -85,7 +89,23 @@ export class Directory {
   async #auth(password, user) { need(await checkPassword(String(password || ''), user.pass), 'That password isn’t right.', 403); }
   #user(id) { return this.db.get('SELECT * FROM users WHERE id = ?', [id]) || fail('Sign in again.', 401); }
 
-  status() { const any = !!this.db.get('SELECT 1 FROM users LIMIT 1'); return { signup: this.signup === 'open' || (this.signup === 'first' && !any), empty: !any }; }
+  status() { const any = !!this.db.get('SELECT 1 FROM users LIMIT 1'), signup = this.signup === 'open' || (this.signup === 'first' && !any); return { signup, empty: !any, ...(signup && !any && this.setup ? { setup: true } : {}) }; }
+  async #setupCode(code, ip) {
+    this.#limit(`setup:${ip}`, 10, 60, 'Too many tries. Wait an hour, then try again.');
+    if (this.setup && equal(await sha(String(code || '').trim()), this.setup)) return;
+    this.#note(`setup:${ip}`);
+    fail('That set-up code isn’t right. Open the set-up link you were given, or copy the code from it.', 403);
+  }
+  #setupUsed() { this.db.run("INSERT INTO secrets (name, value) VALUES ('setup', ?) ON CONFLICT DO UPDATE SET value = excluded.value", [this.setup]); }
+  /** Opening a set-up link: the first person signs up with it; after that, only a code put in since then works, to set the owner's password. */
+  async claim({ code, ip = '' }) {
+    await this.#setupCode(code, ip);
+    const owner = this.db.get('SELECT email FROM users ORDER BY id LIMIT 1');
+    if (!owner) return { first: true };
+    need(this.db.get("SELECT value FROM secrets WHERE name = 'setup'")?.value !== this.setup, 'This set-up link has been used. Sign in instead.', 410);
+    this.#setupUsed();
+    return { reset: await this.makeReset(owner.email) };
+  }
 
   /** Who a token belongs to. Returns null when it is unknown or has run out. */
   async resolve(token) {
@@ -99,19 +119,22 @@ export class Directory {
     return { user: { id: user.id, email: user.email, name: user.name, two_step: user.two_step }, companies: this.db.all('SELECT c.id, c.name FROM links l JOIN companies c ON c.id = l.company_id WHERE l.user_id = ? ORDER BY c.name COLLATE NOCASE', [user.id]), can_create: this.signup === 'open' || this.db.get('SELECT min(id) AS id FROM users').id === user.id };
   }
 
-  async register({ email: e, name, password, invite, ip = '' }) {
+  async register({ email: e, name, password, invite, setup, ip = '' }) {
     this.#limit(`reg:${ip}`, 10, 60, 'Too many new accounts from here. Try again in an hour.');
     let inv = null;
     if (invite) {
       inv = await this.#invite(invite, 'join');
       e = inv.email;
     } else need(this.status().signup, 'New accounts are by invitation here. Ask the person who runs Vallam.', 403);
+    const claiming = !invite && !!this.status().setup;
+    if (claiming) await this.#setupCode(setup, ip);
     e = email(e, 'Email', true);
     name = str(name, 'Your name', { req: true, max: 100 });
     goodPassword(password, e);
     this.#note(`reg:${ip}`);
     const pass = await hashPassword(password);
     if (this.db.get('SELECT 1 FROM users WHERE email = ?', [e])) fail(invite ? 'You already have an account with that email. Sign in, and open the invitation again.' : 'That email can’t be used for a new account. If it’s yours, sign in instead.', 409);
+    if (claiming) { need(this.status().setup, 'Someone with the set-up code has just signed up. Sign in instead.', 409); this.#setupUsed(); }
     const u = this.db.get('INSERT INTO users (email, name, pass, created) VALUES (?, ?, ?, ?) RETURNING id', [e, name, pass, new Date(this.now()).toISOString()]);
     if (inv) await this.#join(inv, { id: u.id, email: e, name });
     return { token: await this.#session(u.id) };
@@ -292,5 +315,5 @@ export class Directory {
   }
 }
 /** What a signed-out visitor may call, and what needs a session. Keys can call none of these. */
-export const PUBLIC = ['status', 'register', 'login', 'inviteInfo', 'reset'];
+export const PUBLIC = ['status', 'register', 'login', 'inviteInfo', 'reset', 'claim'];
 export const PRIVATE = ['me', 'logout', 'logoutAll', 'sessions', 'endSession', 'profile', 'changePassword', 'twoStepStart', 'twoStepOn', 'twoStepOff', 'createCompany', 'invite', 'invites', 'uninvite', 'accept', 'resetLink', 'createKey', 'mailSetup', 'mailTest'];

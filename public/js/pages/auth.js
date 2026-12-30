@@ -21,9 +21,16 @@ export async function openCompany(id) {
   app.version++; redraw();
 }
 const email = { k: 'email', label: 'Email', type: 'email', req: true, w: 'w12', auto: 'username' }, fresh = { k: 'password', label: 'Password', type: 'password', req: true, min: 10, w: 'w12', auto: 'new-password', hint: 'At least 10 characters. A few words together work well.' };
-export function SignIn({ status }) {
+/** Opening a set-up link: sign up as the owner, or set the owner's password when the link was made for that. */
+export function Setup({ code, status }) {
+  const [ok, set] = useState(false), [err, fail] = useState(null);
+  useEffect(() => { api.auth('claim', { code }).then((r) => (r.reset ? go(`reset/${r.reset}`, { replace: true }) : set(true)), fail); }, [code]);
+  if (err) return html`<${Frame} title="Set-up link"><${Note} kind="bad">${err.message}<//><p style="margin-top:14px"><a href="#/">Go to Vallam</a></p><//>`;
+  return ok ? html`<${SignIn} status=${status} setup=${code}/>` : html`<${Frame} title="Set-up link"><p class="mute">Loading…</p><//>`;
+}
+export function SignIn({ status, setup }) {
   const [code, need] = useState(false), [mode, set] = useState(status.empty && status.signup ? 'new' : 'in');
-  if (mode === 'new') return html`<${Frame} title=${status.empty ? 'Set up Vallam' : 'Create your account'}>${status.empty && html`<p class="mute">You’re the first one here, so this account owns Vallam.</p>`}<${Form} key="new" submit="Create account" fields=${[{ k: 'name', label: 'Your name', req: true, max: 100, w: 'w12', auto: 'name' }, email, fresh]} onSave=${async (v) => { await api.auth('register', v); await enter(); }} extra=${!status.empty && T(() => set('in'), 'I have an account')}/><//>`;
+  if (mode === 'new') return html`<${Frame} title=${status.empty ? 'Set up Vallam' : 'Create your account'}>${status.empty && html`<p class="mute">${status.setup && !setup ? 'Vallam is waiting for its owner. Open the set-up link you were given, or type the code from it below.' : 'You’re the first one here, so this account owns Vallam.'}</p>`}<${Form} key="new" submit="Create account" fields=${[{ k: 'name', label: 'Your name', req: true, max: 100, w: 'w12', auto: 'name' }, email, fresh, status.setup && !setup && { k: 'setup', label: 'Set-up code', req: true, max: 100, w: 'w12', auto: 'off' }]} onSave=${async (v) => { await api.auth('register', { ...v, ...(setup ? { setup } : {}) }); delete status.setup; status.empty = false; if (setup) go('', { replace: true }); await enter(); }} extra=${!status.empty && T(() => set('in'), 'I have an account')}/><//>`;
   return html`<${Frame} title="Sign in"><${Form} key="in" submit="Sign in" fields=${[email, { k: 'password', label: 'Password', type: 'password', req: true, w: 'w12', auto: 'current-password' }, code && { k: 'code', label: 'Code from your authenticator app', req: true, w: 'w12', auto: 'one-time-code', mode: 'numeric', hint: 'Or one of your recovery codes.' }]} onSave=${async (v) => { const r = await api.auth('login', v); if (r.need_code) { need(true); setTimeout(() => document.querySelector('input[autocomplete=one-time-code]')?.focus()); return; } const w = app.route.path; await enter(); if (!w.startsWith('join')) go(w, { replace: true }); }} extra=${status.signup && T(() => set('new'), 'Create an account')}/><p class="mute small" style="margin:14px 0 0">Forgot your password? Ask someone who manages people in your company for a password link.</p><//>`;
 }
 export function Join({ token }) {

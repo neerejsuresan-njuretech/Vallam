@@ -5,7 +5,8 @@ import { mkdtempSync, rmSync, readdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { serve } from '../src/server/node.js';
-import { totp } from '../src/core/directory.js';
+import { totp, sha, Directory } from '../src/core/directory.js';
+import { openDb } from '../src/server/node-db.js';
 
 const data = mkdtempSync(join(tmpdir(), 'erp-test-'));
 // ERP_URL runs the same tests against an empty copy that is already up, such as "wrangler dev".
@@ -128,4 +129,22 @@ test('doing many at once, PDFs, tax files and the outbox, over the web', async (
   const m = await mk('mail.document', { id: ids[0], to: 'buyer@example.com' }); let l; for (let i = 0; i < 80; i++) { l = (await mk('mail.list')).rows.find((x) => x.id === m.id); if (l.error) break; await new Promise((ok) => setTimeout(ok, 100)); }
   assert.match(l.error, /can’t be found|doesn’t answer|connect|network|private/i); assert.ok(l.tries >= 1); assert.doesNotMatch(JSON.stringify(await mk('mail.setup')), /x y z/);
   await own.auth('mailSetup', { company: cid, off: 1 });
+});
+
+test('with a set-up code, only whoever holds it can be the first person, and each code works once', async () => {
+  const db = openDb(':memory:'), code = 'a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6', who = { email: 'asha@example.com', name: 'Asha', password: pass, ip: '1' };
+  let d = new Directory(db, { setup: await sha(code) });
+  assert.deepEqual(d.status(), { signup: true, empty: true, setup: true });
+  await assert.rejects(d.register(who), /set-up code/); await assert.rejects(d.register({ ...who, setup: 'nope' }), /set-up code/); await assert.rejects(d.claim({ code: '', ip: '1' }), /set-up code/);
+  assert.deepEqual(await d.claim({ code: ` ${code} `, ip: '1' }), { first: true });
+  const race = await Promise.allSettled([d.register({ ...who, setup: code }), d.register({ ...who, email: 'biju@example.com', setup: code })]);
+  assert.deepEqual(race.map((r) => r.status).sort(), ['fulfilled', 'rejected'], 'two at once make one owner');
+  assert.deepEqual(d.status(), { signup: false, empty: false }); await assert.rejects(d.claim({ code, ip: '1' }), /has been used/); await assert.rejects(d.register({ ...who, email: 'c@example.com', setup: code }), /invitation/);
+  // locked out: a new code put in the settings lets the owner choose a new password, once
+  const next = 'ffffeeeeddddccccbbbbaaaa99998888', mail = db.get('SELECT email FROM users').email; d = new Directory(db, { setup: await sha(next) });
+  await assert.rejects(d.claim({ code, ip: '2' }), /isn’t right/);
+  const { reset } = await d.claim({ code: next, ip: '2' }); await d.reset({ token: reset, password: 'another long pass' }); assert.ok((await d.login({ email: mail, password: 'another long pass' })).token);
+  await assert.rejects(d.claim({ code: next, ip: '2' }), /has been used/);
+  for (let i = 0; i < 10; i++) await assert.rejects(d.claim({ code: 'x', ip: '3' })); await assert.rejects(d.claim({ code: next, ip: '3' }), /Too many/);
+  d = new Directory(openDb(':memory:'), {}); await assert.rejects(d.claim({ code: '', ip: '1' }), /isn’t right/); assert.ok((await d.register(who)).token, 'without a code set, nothing changes');
 });

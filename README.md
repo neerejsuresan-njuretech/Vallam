@@ -17,6 +17,7 @@ Open http://localhost:8080. The first person to sign up owns it and invites the 
 | `PORT`, `HOST` | Where it listens. Use `HOST=0.0.0.0` to let other computers on your network in. | `8080`, this computer only |
 | `DATA` | Folder for the databases | `data` beside the code |
 | `SIGNUP` | `first`: only the first person can sign up. `open`: anyone can. `closed`: nobody, without an invitation. | `first` |
+| `SETUP` | The SHA-256 of a set-up code. Then only whoever opens `/#/setup/THE-CODE` can be the first person. | no code |
 | `TRUST_PROXY` | Set to `1` behind a web server that adds https | off |
 | `MAIL_ALLOW_LOCAL` | Set to `1` to let companies send email through a mail server inside your own network | off |
 
@@ -26,7 +27,7 @@ Locked out? `node src/server/node.js reset-password you@example.com` prints a li
 
 ## Run it on Cloudflare
 
-`wrangler.jsonc` is ready. `npx wrangler dev` tries it on your own computer, and `npx wrangler deploy` puts it live. Each company gets its own Durable Object with its own database. It has been tested with `wrangler dev`, and has not been deployed yet.
+`wrangler.jsonc` is ready. `npx wrangler dev` tries it on your own computer, and `npx wrangler deploy` puts it live. Each company gets its own Durable Object with its own database. Before the first deploy, put the SHA-256 of a set-up code in `SETUP` in `wrangler.jsonc` (the file says how), so that nobody else can sign up as the owner. It has been tested with `wrangler dev`, and has not been deployed yet.
 
 ## What is in it
 

@@ -4,7 +4,7 @@ import { api } from './api.js';
 import { phone, bars } from './phone.js';
 import { BRAND } from './brand.js';
 import { Logo } from './scene.js';
-import { SignIn, Join, Reset, NewCompany, Stuck, enter, openCompany } from './pages/auth.js';
+import { SignIn, Join, Reset, Setup, NewCompany, Stuck, enter, openCompany } from './pages/auth.js';
 import { Home, Overview, QUICK } from './pages/home.js';
 import * as T from './pages/trade.js';
 import * as R from './pages/records.js';
@@ -103,7 +103,7 @@ function App() {
   const [a, token] = app.route.parts;
   if (down) return html`<div class="empty"><h2>Vallam can’t be reached</h2><p>${down.message}</p><${Btn} onClick=${boot}>Try again<//></div>`;
   if (!status) return html`<div class="load"/>`;
-  return html`${app.busy > 0 && html`<div class="load"/>`}${a === 'reset' && token ? html`<${Reset} token=${token}/>` : a === 'join' && token ? html`<${Join} token=${token}/>` : !app.me ? html`<${SignIn} status=${status}/>` : app.adding || !app.companies.length ? html`<${NewCompany} cancel=${app.companies.length ? () => { app.adding = false; redraw(); } : null}/>` : app.stuck ? html`<${Stuck}/>` : app.session && app.lists ? html`<${Shell}/>` : html`<div class="load"/>`}<${Layers}/>`;
+  return html`${app.busy > 0 && html`<div class="load"/>`}${a === 'reset' && token ? html`<${Reset} token=${token}/>` : a === 'join' && token ? html`<${Join} token=${token}/>` : a === 'setup' && token && !app.me ? html`<${Setup} key=${token} code=${token} status=${status}/>` : !app.me ? html`<${SignIn} status=${status}/>` : app.adding || !app.companies.length ? html`<${NewCompany} cancel=${app.companies.length ? () => { app.adding = false; redraw(); } : null}/>` : app.stuck ? html`<${Stuck}/>` : app.session && app.lists ? html`<${Shell}/>` : html`<div class="load"/>`}<${Layers}/>`;
 }
 async function boot() {
   down = null;

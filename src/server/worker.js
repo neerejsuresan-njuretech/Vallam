@@ -65,7 +65,7 @@ export class CompanyBooks extends DurableObject {
 }
 export class SignIn extends DurableObject {
   #dir;
-  get dir() { return (this.#dir ??= new Directory(adapt(this.ctx), { signup: this.env.SIGNUP || 'first', company: reach(this.env) })); }
+  get dir() { return (this.#dir ??= new Directory(adapt(this.ctx), { signup: this.env.SIGNUP || 'first', setup: this.env.SETUP, company: reach(this.env) })); }
   call(method, args) { return wrap(() => this.dir[method](...args)); }
 }
 
