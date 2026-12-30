@@ -27,7 +27,7 @@ Locked out? `node src/server/node.js reset-password you@example.com` prints a li
 
 ## Run it on Cloudflare
 
-`wrangler.jsonc` is ready. `npx wrangler dev` tries it on your own computer, and `npx wrangler deploy` puts it live. Each company gets its own Durable Object with its own database. Before the first deploy, put the SHA-256 of a set-up code in `SETUP` in `wrangler.jsonc` (the file says how), so that nobody else can sign up as the owner. It has been tested with `wrangler dev`, and has not been deployed yet.
+`wrangler.jsonc` is ready. `npx wrangler dev` tries it on your own computer, and `npx wrangler deploy` puts it live. Each company gets its own Durable Object with its own database. Before the first deploy, put the SHA-256 of a set-up code in `SETUP` in `wrangler.jsonc` (the file says how), so that nobody else can sign up as the owner. It has been live since 30 December 2026: every push to `main` on GitHub is built and put live by Cloudflare. After a deploy, trying a made-up email at `/#/sign-in` shows that signing in works without touching anyone's account.
 
 ## What is in it
 
