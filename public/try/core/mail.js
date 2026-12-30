@@ -4,6 +4,7 @@
 import { op, view } from './engine.js';
 import { docsPdf, statementPdf, slipsPdf, receiptPdf, fileName } from './paper.js';
 import { TYPES } from './docs.js';
+import { invite } from './letters.js';
 import { fail, need, id, str, int, bool, email, oneOf, rupees, dayText, monthText, daysBetween, addDays } from './util.js';
 
 /** Which rights a kind of letter belongs to. */
@@ -109,7 +110,7 @@ op('mail.system', 'admin:3', (ctx, a) => { // invitations, password links and th
   host(ctx);
   const kind = oneOf(a.kind, 'Letter', ['invite', 'reset', 'test']), c = ctx.cfg.name;
   const [subject, body] = { invite: [`${a.by} invited you to ${c}`, `Hello,\n\n${a.by} has invited you to work in ${c}’s books, as ${a.role}.\n\nOpen this address to accept. It works once, for 7 days:\n{link}\n\nIf you weren’t expecting this, you can ignore it.`], reset: ['Choose a new password', `Hello,\n\n${a.by} made a link for you to choose a new password. It works once, for a day:\n{link}\n\nIf you didn’t ask for it, tell ${a.by}, and don’t open it.`], test: [`Email from ${c} is working`, `Hello,\n\nThis is a test from Vallam. ${c} can now send its papers by email.`] }[kind];
-  const r = put(ctx, { kind, to: a.to, subject, body, entity: 'member' }, null, a.link ? String(a.link) : undefined);
+  const r = put(ctx, { kind, to: a.to, subject, body, entity: 'member' }, null, a.link ? (kind === 'invite' ? JSON.stringify({ link: String(a.link), by: String(a.by), role: String(a.role) }) : String(a.link)) : undefined);
   ctx.log('mail.send', 'member', null, `${{ invite: 'Invitation', reset: 'Password link', test: 'Test email' }[kind]} emailed to ${a.to}`);
   return r;
 });
@@ -122,8 +123,8 @@ op('mail.take', 'admin:3', (ctx) => {
   try {
     const files = JSON.parse(m.attach).map((x) => ({ name: x.name, data: (x.kind === 'doc' ? docsPdf(ctx, [x.id], x.name) : x.kind === 'pay' ? receiptPdf(ctx, [x.id]) : x.kind === 'slip' ? slipsPdf(ctx, [x.id]) : statementPdf(ctx, [x.id], x.from, x.to)).base64() }));
     ctx.update('emails', m.id, { status: 'sending', tries: m.tries + 1, next_at: ctx.now });
-    const link = ctx.val('SELECT value FROM private WHERE key = ?', [`mail:${m.id}`]) || '';
-    return { server: s, letter: { id: m.id, to: m.to_addr.split(', '), cc: m.cc ? m.cc.split(', ') : [], bcc: ctx.cfg.mail_copy && !['invite', 'reset', 'payslip'].includes(m.kind) ? [s.from] : [], subject: m.subject, body: m.body.replace('{link}', link), files } };
+    const link = ctx.val('SELECT value FROM private WHERE key = ?', [`mail:${m.id}`]) || '', x = link.startsWith('{') ? JSON.parse(link) : { link };
+    return { server: s, letter: { id: m.id, to: m.to_addr.split(', '), cc: m.cc ? m.cc.split(', ') : [], bcc: ctx.cfg.mail_copy && !['invite', 'reset', 'payslip'].includes(m.kind) ? [s.from] : [], subject: m.subject, body: m.body.replace('{link}', () => x.link), files, ...(x.by && /^https:/.test(x.link) ? { html: invite({ site: new URL(x.link).origin, by: x.by, role: x.role, company: ctx.cfg.name, link: x.link }).html } : {}) } };
   } catch (e) { if (!e.status) throw e; ctx.update('emails', m.id, { status: 'failed', error: e.message }); return { skipped: true }; }
 });
 op('mail.result', 'admin:3', (ctx, a) => {

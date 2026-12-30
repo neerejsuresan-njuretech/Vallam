@@ -2,6 +2,7 @@
 // Everything here sits on top of the sign-in service in directory.js. A copy that somebody runs for
 // their own business doesn't use this file's rules at all.
 import { Directory, PUBLIC as BASE_PUBLIC, PRIVATE as BASE_PRIVATE, sha, randomToken, hashPassword } from './directory.js';
+import * as letters from './letters.js';
 import { AppError, fail, need, str, int, bool } from './util.js';
 
 const SCHEMA = `
@@ -31,10 +32,12 @@ const payCode = () => 'V' + [...crypto.getRandomValues(new Uint8Array(9))].map((
 const rupees = (p) => `₹${(p / 100).toLocaleString('en-IN', { minimumFractionDigits: p % 100 ? 2 : 0 })}`;
 const dateText = (t) => new Date(t).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' });
 
+const timeText = (t) => new Date(t).toLocaleString('en-IN', { day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' });
+
 export class Cloud extends Directory {
   /**
    * operator: the email of whoever runs the service. Only the holder of the set-up code can open that account.
-   * razorpay: the secret Razorpay signs its messages with. Without one here, the console can make one. post(to, subject, body): sends an email, or missing when none is set up.
+   * razorpay: the secret Razorpay signs its messages with. Without one here, the console can make one. post(to, subject, text, html): sends an email, or missing when none is set up.
    * later(promise): keeps work going after the answer has been sent.
    */
   constructor(db, { operator, razorpay = '', post = null, later = (p) => p, site = '', ...rest }) {
@@ -87,7 +90,7 @@ export class Cloud extends Directory {
     this.#mailRoom(); this.note(`code:${user.id}`);
     const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1e6).padStart(6, '0');
     this.db.run('INSERT INTO codes (user_id, hash, tries, expires) VALUES (?, ?, 0, ?) ON CONFLICT (user_id) DO UPDATE SET hash = excluded.hash, tries = 0, expires = excluded.expires', [user.id, await sha(`${user.id}:${code}`), this.now() + 15 * 60e3]);
-    try { await this.post(user.email, `${code} is your Vallam code`, `Hello ${user.name},\n\n${code}\n\nType this code in Vallam to confirm your email. It works for 15 minutes.\n\nIf you didn’t sign up for Vallam, ignore this email.`); } catch (e) { console.error('Code email:', e.message); fail('The email couldn’t be sent just now. Try again in a few minutes.', 502); }
+    try { await this.#send(user.email, letters.signIn({ site: this.site, name: user.name, code, email: user.email, at: timeText(this.now()) })); } catch (e) { console.error('Code email:', e.message); fail('The email couldn’t be sent just now. Try again in a few minutes.', 502); }
     return { sent: true };
   }
   async confirm(user, { code }) {
@@ -97,6 +100,8 @@ export class Cloud extends Directory {
     need(await sha(`${user.id}:${String(code || '').replace(/\D/g, '')}`) === c.hash, 'That code isn’t right.');
     this.db.run('DELETE FROM codes WHERE user_id = ?', [user.id]);
     this.db.run('INSERT INTO confirmed (user_id, at) VALUES (?, ?) ON CONFLICT DO NOTHING', [user.id, this.now()]);
+    const { users: u, invoices: i } = this.set.plans.free, free = [u ? (u === 1 ? 'one person' : `${u} people`) : 'any number of people', i ? `${i} invoices a month` : 'unlimited invoices'].join(' and ');
+    this.#tell(user.email, letters.welcome({ site: this.site, name: user.name, free }));
   }
   /** Says the same whether or not anybody has that email. */
   async forgot({ email, ip = '' }) {
@@ -107,7 +112,7 @@ export class Cloud extends Directory {
     if (u && n < 3) {
       this.note(`mailto:${email}`); this.#mailRoom();
       const token = await this.makeReset(u.email, 'Vallam', 'forgot');
-      this.later(this.post(u.email, 'Set a new Vallam password', `Hello ${u.name},\n\nOpen this link to set a new password. It works once, and runs out in a day.\n\n${this.site}/#/reset/${token}\n\nIf you didn’t ask for this, ignore this email. Your password stays as it is.`).catch((e) => console.error('Password email:', e.message)));
+      this.later(this.#send(u.email, letters.password({ site: this.site, name: u.name, link: `${this.site}/#/reset/${token}`, email: u.email, at: timeText(this.now()) })).catch((e) => console.error('Password email:', e.message)));
     }
     return { sent: true };
   }
@@ -116,6 +121,9 @@ export class Cloud extends Directory {
     if (own) this.db.run('INSERT INTO confirmed (user_id, at) SELECT id, ? FROM users WHERE email = ? ON CONFLICT DO NOTHING', [this.now(), r.email]); // the link only went to that address
     return r;
   }
+  #send(to, l) { return this.post(to, l.subject, l.text, l.html); }
+  /** A letter that nothing waits for: if it can’t go, the work it tells about still stands. */
+  #tell(to, l) { if (!this.post || !to) return; try { this.#mailRoom(); this.later(this.#send(to, l).catch((e) => console.error('Email:', e.message))); } catch (e) { console.error('Email:', e.message); } }
   #mailRoom() { this.limit('mails', 300, 1440, 'Vallam has sent all the emails it can today. Try again tomorrow.'); this.note('mails'); }
 
   // ---- companies and their plans --------------------------------------------------------------------------------
@@ -210,22 +218,29 @@ export class Cloud extends Directory {
     const notes = Object.fromEntries(Object.entries(p.notes || {}).map(([k, v]) => [k.toLowerCase().replace(/[^a-z]/g, ''), String(v)]));
     if (!('vallamcode' in notes)) return { ok: 'not Vallam' };
     if (p.currency !== 'INR' || !['captured', 'refunded'].includes(p.status)) return { ok: 'not paid' };
-    return this.db.tx(() => {
+    let fresh = false;
+    const r = this.db.tx(() => {
       const code = notes.vallamcode.trim().toUpperCase().slice(0, 40), amount = Math.round(+p.amount) || 0, back = Math.min(amount, Math.round(+p.amount_refunded) || 0);
       if (!this.db.get('SELECT 1 FROM payments WHERE id = ?', [p.id])) {
         this.db.run("INSERT INTO payments (id, code, amount, state, at) VALUES (?, ?, ?, 'check', ?)", [p.id, code, amount, this.now()]);
         const o = this.db.get('SELECT * FROM orders WHERE code = ?', [code]);
-        if (o && this.db.get('SELECT 1 FROM companies WHERE id = ?', [o.company_id])) this.#credit(p.id, o.company_id, o.plan, Math.min(120, Math.floor(amount * o.months / o.amount + 1e-6)));
+        if (o && this.db.get('SELECT 1 FROM companies WHERE id = ?', [o.company_id])) this.#credit(p.id, o.company_id, o.plan, Math.min(120, Math.floor(amount * o.months / o.amount + 1e-6))), fresh = !back;
         else console.error(JSON.stringify({ message: 'Paid with an unknown Vallam code', payment: p.id }));
       }
       this.#refunded(p.id, back);
       return { ok: 'counted' };
     });
+    if (fresh) this.#thank(p.id);
+    return r;
   }
   #credit(id, company, plan, months) {
     if (months < 1) return; // too little for even one month: it waits in the console
     const added = this.#extend(company, plan, months);
     this.db.run("UPDATE payments SET company_id = ?, company = (SELECT name FROM companies WHERE id = ?), plan = ?, months = ?, added = ?, state = 'done' WHERE id = ?", [company, company, plan, months, added, id]);
+  }
+  #thank(id) {
+    const x = this.db.get("SELECT p.*, u.email, u.name, s.until FROM payments p JOIN subs s ON s.company_id = p.company_id JOIN users u ON u.id = s.owner_id WHERE p.id = ? AND p.state = 'done'", [id]);
+    if (x?.until) this.#tell(x.email, letters.paid({ site: this.site, name: x.name, company: x.company, plan: this.set.plans[x.plan].name, months: x.months, amount: rupees(x.amount), until: dateText(x.until), id: x.id, at: dateText(x.at) }));
   }
   #refunded(id, total) {
     const p = this.db.get('SELECT * FROM payments WHERE id = ?', [id]);
@@ -247,7 +262,7 @@ export class Cloud extends Directory {
       const plan = this.set.plans[s.plan].name;
       try {
         this.#mailRoom();
-        await this.post(s.email, stage === 3 ? `${s.company}: your Vallam plan has run out` : `${s.company}: your Vallam plan ends on ${dateText(s.until)}`, `Hello ${s.name},\n\n${stage === 3 ? `The ${plan} plan for ${s.company} ran out on ${dateText(s.until)}, so Vallam is locked until it is renewed. Your books are safe, and you can still download a full backup.` : `The ${plan} plan for ${s.company} ends on ${dateText(s.until)}. Nothing renews by itself. After that day Vallam is locked until you renew.`}\n\nRenew here: ${this.site}/#/admin/plan`);
+        await this.#send(s.email, letters.renewal({ site: this.site, name: s.name, company: s.company, plan, price: rupees(this.set.plans[s.plan].price), until: dateText(s.until), days: Math.max(1, Math.ceil((s.until - t) / DAY)), stage }));
         this.db.run('UPDATE subs SET told = ? WHERE company_id = ?', [stage, s.company_id]);
       } catch (e) { console.error('Plan email:', e.message); break; }
     }

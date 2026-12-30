@@ -23,7 +23,7 @@ export function compose(server, l, now = new Date()) {
   const id = () => [...crypto.getRandomValues(new Uint8Array(12))].map((x) => x.toString(16).padStart(2, '0')).join(''), domain = server.from.split('@')[1], A = `a${id()}`, B = `b${id()}`, text = (type, s) => `Content-Type: ${type}; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${fold(b64(enc.encode(s)))}\r\n`;
   const h = [`From: ${name(server.name)} <${server.from}>`, `To: ${l.to.join(', ')}`, ...(l.cc.length ? [`Cc: ${l.cc.join(', ')}`] : []), `Subject: ${word(l.subject)}`, `Date: ${now.toUTCString().replace('GMT', '+0000')}`, `Message-ID: <${id()}@${domain}>`, 'MIME-Version: 1.0', `Content-Type: multipart/mixed; boundary="${A}"`];
   const files = l.files.map((f) => `--${A}\r\nContent-Type: application/pdf; name="${f.name.replace(/[^\w.-]/g, '-')}"\r\nContent-Disposition: attachment; filename="${f.name.replace(/[^\w.-]/g, '-')}"\r\nContent-Transfer-Encoding: base64\r\n\r\n${fold(f.data)}\r\n`).join('');
-  return `${h.join('\r\n')}\r\n\r\n--${A}\r\nContent-Type: multipart/alternative; boundary="${B}"\r\n\r\n--${B}\r\n${text('text/plain', l.body.replace(/\r?\n/g, '\r\n'))}--${B}\r\n${text('text/html', web(l.body))}--${B}--\r\n${files}--${A}--\r\n`;
+  return `${h.join('\r\n')}\r\n\r\n--${A}\r\nContent-Type: multipart/alternative; boundary="${B}"\r\n\r\n--${B}\r\n${text('text/plain', l.body.replace(/\r?\n/g, '\r\n'))}--${B}\r\n${text('text/html', l.html || web(l.body))}--${B}--\r\n${files}--${A}--\r\n`;
 }
 const problem = (message, final) => Object.assign(new Error(message), { final });
 const said = (t) => clean(t.replace(/^\d{3}[ -]/gm, '')).trim().slice(0, 200);

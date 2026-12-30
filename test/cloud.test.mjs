@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import { Cloud, monthsOn } from '../src/core/cloud.js';
 
 const data = mkdtempSync(join(tmpdir(), 'vallam-cloud-')), code = 'c0de'.repeat(8), secret = 'whisper', letters = [], pass = 'tall green coconut', boss = 'runs@example.com', DAY = 864e5;
-const s = await serve({ data, port: 0, setup: await sha(code), cloud: { operator: boss, razorpay: secret, site: 'https://v.example', post: async (to, subject, body) => { letters.push({ to, subject, body }); } } }), base = `http://127.0.0.1:${s.port}`, dir = s.host.directory;
+const s = await serve({ data, port: 0, setup: await sha(code), cloud: { operator: boss, razorpay: secret, site: 'https://v.example', post: async (to, subject, body, html) => { letters.push({ to, subject, body, html }); } } }), base = `http://127.0.0.1:${s.port}`, dir = s.host.directory;
 test.after(() => { s.server.close(); s.server.closeAllConnections(); s.host.close(); rmSync(data, { recursive: true, force: true }); });
 function person() {
   let cookie = '';
@@ -109,4 +109,12 @@ test('the console can make the Razorpay secret, and nothing is on sale before th
   assert.equal(d.plans().pay, false); await assert.rejects(d.razorpay('{}', 'a'.repeat(64)), /Not set up/); await assert.rejects(d.consoleHook(u, { password: 'no' }), /password/); await assert.rejects(d.consoleHook({ ...u, id: 99 }, { password: pass }), /Not found/);
   const h = await d.consoleHook(u, { password: pass }), body = JSON.stringify({ event: 'x' }); assert.equal(h.url, 'https://v.example/api/razorpay'); assert.equal(d.plans().pay, true); assert.equal(d.consoleHome(u).ready.heard, 0); assert.doesNotMatch(JSON.stringify(d.consoleHome(u)), new RegExp(h.secret));
   await d.razorpay(body, createHmac('sha256', h.secret).update(body).digest('hex')); assert.ok(d.consoleHome(u).ready.heard > 0); await assert.rejects(d.razorpay(body, createHmac('sha256', 'old').update(body).digest('hex')), /Not from/);
+});
+
+test('Vallam’s own emails: the same words with and without pictures, and nobody can slip code into them', async () => {
+  letters.length = 0; const p = await join1('mina@example.com', '<b>Mina</b>'), [c, w] = letters; await assert.doesNotReject(async () => ok(await p.auth('me')));
+  assert.match(c.html, new RegExp(/\d{6}/.exec(c.subject)[0])); assert.match(w.subject, /Welcome aboard/); assert.match(w.body, /2 people and 3 invoices a month/);
+  for (const l of [c, w]) { assert.doesNotMatch(l.html, /<b>Mina|undefined|NaN/); assert.doesNotMatch(l.body, /undefined|NaN/); for (const [, f] of l.html.matchAll(/v\.example\/((?:mail|icons)\/[\w.-]+)/g)) readFileSync(new URL(`../public/${f}`, import.meta.url)); }
+  const id = ok(await p.auth('createCompany', { company: { name: 'Mina & Co', state: '32' } })).id, o = ok(await p.auth('order', { company: id, plan: 'business', months: 3 }));
+  letters.length = 0; await paid(o.code, o.amount, { id: 'pay_m' }); await paid(o.code, o.amount, { id: 'pay_m' }); assert.equal(letters.length, 1); assert.match(letters[0].subject, /^Mina & Co: payment received, Business until/); assert.match(letters[0].body, /₹4,497/); assert.match(letters[0].html, /Mina &amp; Co/);
 });
