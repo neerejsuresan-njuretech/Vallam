@@ -1,6 +1,6 @@
 {
-  // Settings for running the ERP on Cloudflare. "npx wrangler dev" tries it on this computer; "npx wrangler deploy" puts it live.
-  "name": "njure-erp",
+  // Settings for running Vallam on Cloudflare. "npx wrangler dev" tries it on this computer; "npx wrangler deploy" puts it live.
+  "name": "vallam",
   "main": "src/server/worker.js",
   "compatibility_date": "2026-11-01",
   "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*"] },

@@ -1,4 +1,4 @@
-// The engine: every action in the ERP is a named operation ("sales.invoice.post").
+// The engine: every action in Vallam is a named operation ("sales.invoice.post").
 // It checks who is asking, runs the work inside one database transaction, and
 // writes the history line. The web server, the Cloudflare worker and the browser
 // trial all go through run(), so the rules are the same everywhere.
@@ -38,6 +38,7 @@ export const DEFAULTS = {
   name: '', legal_name: '', address: '', state: '32', gstin: '', pan: '', phone: '', email: '', website: '', logo: '', gst_registered: true, fy_month: 4, timezone: 'Asia/Kolkata',
   round_total: true, lock_date: '', invoice_terms: '', quote_days: 15, bank_details: '', po_limit: 5000000, own_approval: true, block_credit: false,
   pf_rate: 1200, pf_ceiling: 2500000, pf_admin: 50, pf_edli: 50, pf_min_wage: 5000, esi_ceiling: 2100000, esi_rate: 75, esi_er_rate: 325, week_off: [0], demo: false,
+  city: '', pin: '', upi_id: '', logo_pdf: '', sales_goal: 0, einv_on: false, eway_min: 5000000, gst_quarterly: false, tax_rules: {}, remind_on: false, remind_days: [3, 10, 20], mail_copy: false,
   gst_rates: [0, 300, 500, 1800, 4000], units: ['NOS', 'PCS', 'BOX', 'KGS', 'GMS', 'LTR', 'MLT', 'MTR', 'SQF', 'SET', 'PAC', 'BAG', 'ROL', 'HRS', 'DAY', 'MON'],
 };
 
@@ -63,6 +64,11 @@ export class Ctx {
   level(module) { return this.system ? 3 : this.perms?.[module] || 0; }
   can(module, level) { return this.level(module) >= level; }
   must(module, level) { need(this.can(module, level), `Your role doesn't allow this (${MODULES[module]}).`, 403); }
+  /** May this person run that operation? Throws the same message as asking for it directly. */
+  allowed(name) {
+    const o = ops.get(name) || fail(`There is no action called "${name}".`, 404);
+    if (!this.system && o.perm && !o.perm.some(([mod, l]) => this.level(mod) >= l)) fail(`Your role doesn't allow this. Someone with ${o.perm.map(([mod]) => MODULES[mod]).join(' or ')} rights can do it.`, 403);
+  }
   /** Runs another operation's work inside the same transaction, without checking permission again. */
   call(name, args) { return ops.get(name).fn(this, args); }
 
@@ -133,6 +139,7 @@ export function friendly(e) {
     const names = { sku: 'item code', code: 'code', name: 'name', user_id: 'person', date: 'date', no: 'number', month: 'month' };
     return new AppError(`That ${names[f] || f} is already used.`, 409);
   }
+  if (/UNIQUE constraint failed/i.test(m)) return new AppError('That is already there.', 409);
   if (/FOREIGN KEY/i.test(m)) return new AppError("This is linked to something that doesn't exist or is still in use.", 409);
   if (/can not be (changed|deleted)/.test(m)) return new AppError(/(\w[\w ]* can not be \w+)/.exec(m)[1] + '.', 409);
   return null;

@@ -1,10 +1,12 @@
-// The ERP on Cloudflare. Each company's books live in their own Durable Object with its own SQLite
+// Vallam on Cloudflare. Each company's books live in their own Durable Object with its own SQLite
 // database, and one more object holds the sign-ins. Pages are served from the public folder.
 import { DurableObject } from 'cloudflare:workers';
 import { handleApi } from './http.js';
 import { Directory } from '../core/directory.js';
 import { run, friendly, openCompany, createCompany, restoreCompany } from '../core/index.js';
 import { fillDemo } from '../core/demo.js';
+import { emptyOutbox } from './smtp.js';
+import { open } from './smtp-worker.js';
 
 const clean = (p) => p.map((v) => (v === undefined ? null : v === true ? 1 : v === false ? 0 : v));
 function adapt(ctx) {
@@ -16,6 +18,7 @@ function adapt(ctx) {
     run: (q, p = []) => { sql.exec(q, ...clean(p)).toArray(); },
     exec: (q) => { sql.exec(q).toArray(); },
     tx(fn) { if (depth) return fn(); depth = 1; try { return ctx.storage.transactionSync(fn); } finally { depth = 0; } },
+    nest: (fn) => ctx.storage.transactionSync(fn),
   };
 }
 // An error loses its extra fields on the way between objects, so results travel in an envelope.
@@ -36,12 +39,26 @@ const reach = (env) => async (id, method, args) => {
 export class CompanyBooks extends DurableObject {
   #db;
   get db() { return (this.#db ??= openCompany(adapt(this.ctx))); }
+  #system = { system: true, name: 'Vallam' };
   call(method, a = {}) {
-    return wrap(() => {
-      if (method !== 'create') return run(this.db, a.user, a.op, a.args);
+    return wrap(async () => {
+      if (method !== 'create') { const r = run(this.db, a.user, a.op, a.args); if (/^(mail|bulk|settings)\./.test(a.op)) await this.#plan(); return r; }
       if (a.backup) restoreCompany(this.db, a.backup, a.owner);
       else { createCompany(this.db, a); if (a.demo) fillDemo(this.db, a.owner); }
     });
+  }
+  /** Wakes this company up when an email is due, or tomorrow morning when reminders are on. */
+  async #plan() {
+    const d = run(this.db, this.#system, 'mail.due', {}), times = [d.at && Math.max(Date.now() + 500, Date.parse(d.at)), d.remind && Math.ceil((Date.now() - 4.5 * 36e5 + 1) / 864e5) * 864e5 + 4.5 * 36e5].filter(Boolean);
+    if (times.length) await this.ctx.storage.setAlarm(Math.min(...times));
+  }
+  async alarm() {
+    try {
+      if (run(this.db, this.#system, 'mail.due', {}).remind) run(this.db, this.#system, 'mail.daily', {});
+      const signIn = this.env.SIGNIN.get(this.env.SIGNIN.idFromName('main'));
+      await emptyOutbox({ company: async (_, a) => run(this.db, a.user, a.op, a.args), unseal: async (x) => unwrap(await signIn.call('unseal', [x])), open });
+    } catch (e) { console.error('Email:', e.message); }
+    await this.#plan();
   }
 }
 export class SignIn extends DurableObject {

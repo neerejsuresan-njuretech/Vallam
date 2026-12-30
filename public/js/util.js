@@ -131,6 +131,27 @@ export function gstin(v, name = 'GSTIN') {
   return v;
 }
 
+export function pin(v, name = 'PIN code') {
+  v = str(v, name, { max: 10 }).replace(/\s/g, '');
+  if (v && !/^[1-9]\d{5}$/.test(v)) fail(`${name} has 6 digits.`);
+  return v;
+}
+export function pan(v, name = 'PAN') {
+  v = str(v, name, { max: 12 }).toUpperCase().replace(/\s/g, '');
+  if (v && !/^[A-Z]{5}\d{4}[A-Z]$/.test(v)) fail(`${name} should look like ABCDE1234F.`);
+  return v;
+}
+/** 2026-07-05 as 05/07/2026, or with another sign between. */
+export const dmy = (d, s = '/') => (d ? d.split('-').reverse().join(s) : '');
+/** 05/07/2026, 05-07-2026 or 2026-07-05, with or without a time, as 2026-07-05. */
+export function readDate(t) {
+  t = String(t || '').trim();
+  let m = /^(\d{4})-(\d\d)-(\d\d)/.exec(t);
+  if (m) return m[0];
+  m = /^(\d\d?)[/-](\d\d?)[/-](\d{4})/.exec(t);
+  return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : null;
+}
+
 const ONES = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen',
   'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
 const TENS = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];

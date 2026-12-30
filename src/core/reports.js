@@ -129,8 +129,8 @@ view('report.budget', R, (ctx, a) => {
 
 // ---- home ------------------------------------------------------------------------------
 view('home', 'any', (ctx) => {
-  const t = ctx.today, m = monthOf(t), out = { today: t, todo: [] }, books = ctx.can('accounts', 1) || ctx.can('reports', 1), n = (sql, p) => ctx.val(sql, p) || 0;
-  const todo = (count, text, link, tone) => { if (count) out.todo.push({ count, text, link, tone }); };
+  const t = ctx.today, m = monthOf(t), out = { today: t, todo: [], badges: {} }, books = ctx.can('accounts', 1) || ctx.can('reports', 1), n = (sql, p) => ctx.val(sql, p) || 0;
+  const todo = (count, text, link, tone) => { if (!count) return; out.todo.push({ count, text, link, tone }); const k = link.split('/')[0]; out.badges[k] ??= { count, text, tone }; };
   if (books) {
     const months = Array.from({ length: 12 }, (_, i) => addMonths(m, i - 11));
     const by = new Map(ctx.all("SELECT substr(j.date, 1, 7) AS m, a.type, sum(l.credit - l.debit) AS v FROM journal_lines l JOIN journals j ON j.id = l.journal_id JOIN accounts a ON a.id = l.account_id WHERE a.type IN ('income', 'expense') AND j.date >= ? AND j.date <= ? GROUP BY 1, 2", [monthStart(months[0]), monthEnd(m)]).map((r) => [r.m + r.type, r.v]));
@@ -143,6 +143,7 @@ view('home', 'any', (ctx) => {
     const sales = (from, to) => n("SELECT coalesce(sum(CASE WHEN type = 'inv' THEN taxable ELSE -taxable END), 0) FROM docs WHERE type IN ('inv', 'cn') AND status = 'posted' AND opening = 0 AND date BETWEEN ? AND ?", [from, to]);
     const lastSame = addMonths(m, -1) + t.slice(7);
     out.sales = { month: sales(monthStart(m), t), before: sales(monthStart(addMonths(m, -1)), lastSame > monthEnd(addMonths(m, -1)) ? monthEnd(addMonths(m, -1)) : lastSame), today: sales(t, t) };
+    out.goal = { sold: out.sales.month, target: ctx.cfg.sales_goal || sales(monthStart(addMonths(m, -1)), monthEnd(addMonths(m, -1))), own: !!ctx.cfg.sales_goal };
     out.receivable = ageing(ctx, 'customer').totals;
     todo(n("SELECT count(*) FROM docs WHERE type = 'inv' AND status = 'posted' AND settled < total AND due_date < ?", [t]), 'overdue invoice', 'sales/inv?state=overdue', 'bad');
     todo(n("SELECT count(*) FROM docs WHERE type = 'so' AND status = 'confirmed'"), 'sales order to deliver or invoice', 'sales/so?state=confirmed');

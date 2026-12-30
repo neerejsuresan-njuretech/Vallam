@@ -1,6 +1,6 @@
-# Njure ERP
+# Vallam
 
-Business software by Njure Tech: sales, purchases, stock, manufacturing, accounts with GST, staff and payroll, projects, leads and assets, on one shared set of books. "Njure ERP" is a working title.
+Business software by Njure Tech: sales, purchases, stock, manufacturing, accounts with GST, staff and payroll, projects, leads and assets, on one shared set of books. "Vallam" is a working title.
 
 It has no outside packages to install. It needs only [Node.js](https://nodejs.org) 22.13 or newer.
 
@@ -57,7 +57,7 @@ Posted papers are never deleted. Cancelling one makes an opposite entry, so the 
 
 ```
 public/          screens (plain JavaScript, no build step)
-src/core/        every rule of the ERP, the same on a computer, on Cloudflare and in the trial page
+src/core/        every rule of Vallam, the same on a computer, on Cloudflare and in the trial page
 src/server/      node.js for a computer, worker.js for Cloudflare, http.js shared by both
 trial/           a copy that runs wholly inside one web page (tools/trial.mjs puts it together)
 test/            npm test: 39 tests, one of them 6,000 random actions with the books checked along the way

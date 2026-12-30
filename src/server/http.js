@@ -5,7 +5,7 @@ import { PUBLIC, PRIVATE } from '../core/directory.js';
 import { AppError } from '../core/util.js';
 
 export const SECURITY = {
-  'content-security-policy': "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'",
+  'content-security-policy': "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; worker-src 'self'; manifest-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'",
   'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY', 'permissions-policy': 'camera=(), microphone=(), geolocation=()', 'cross-origin-opener-policy': 'same-origin',
 };
 const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body ?? { ok: true }), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...SECURITY, ...headers } });
@@ -48,7 +48,7 @@ export async function handleApi(req, { directory, company, ip = '', log = consol
     if (!user?.id) throw new AppError('Sign in first.', 401);
     if (auth) {
       if (!PRIVATE.includes(auth) || bearer) throw new AppError('Not found.', 404);
-      const r = await directory(auth, user, body);
+      const r = await directory(auth, user, { ...body, origin: url.origin });
       return json(r, 200, auth === 'logout' ? set('', 0) : {});
     }
     if (url.pathname === '/api/op') {

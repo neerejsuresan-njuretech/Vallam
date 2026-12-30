@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS links (user_id INTEGER NOT NULL, company_id TEXT NOT 
 CREATE TABLE IF NOT EXISTS invites (hash TEXT PRIMARY KEY, kind TEXT NOT NULL, company_id TEXT, email TEXT NOT NULL, role_id INTEGER, by_name TEXT NOT NULL, expires INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS attempts (key TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS attempts_key ON attempts(key, at);
+CREATE TABLE IF NOT EXISTS secrets (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
 `;
 const MIN = 60e3, DAY = 864e5, SESSION = 14 * DAY, ROUNDS = 6;
 const enc = new TextEncoder(), hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
@@ -104,7 +105,7 @@ export class Directory {
     if (invite) {
       inv = await this.#invite(invite, 'join');
       e = inv.email;
-    } else need(this.status().signup, 'New accounts are by invitation here. Ask the person who runs this ERP.', 403);
+    } else need(this.status().signup, 'New accounts are by invitation here. Ask the person who runs Vallam.', 403);
     e = email(e, 'Email', true);
     name = str(name, 'Your name', { req: true, max: 100 });
     goodPassword(password, e);
@@ -158,7 +159,7 @@ export class Directory {
     this.db.run('UPDATE users SET pass = ? WHERE id = ?', [await hashPassword(password), u.id]);
     this.logoutAll(user);
   }
-  twoStepStart(user) { const secret = b32(crypto.getRandomValues(new Uint8Array(20))); return { secret, uri: `otpauth://totp/${encodeURIComponent(`Njure ERP:${user.email}`)}?secret=${secret}&issuer=${encodeURIComponent('Njure ERP')}` }; }
+  twoStepStart(user) { const secret = b32(crypto.getRandomValues(new Uint8Array(20))); return { secret, uri: `otpauth://totp/${encodeURIComponent(`Vallam:${user.email}`)}?secret=${secret}&issuer=${encodeURIComponent('Vallam')}` }; }
   async twoStepOn(user, { secret, code, password }) {
     const u = this.#user(user.id);
     await this.#auth(password, u);
@@ -186,7 +187,7 @@ export class Directory {
   #belongs(user, company) { need(this.db.get('SELECT 1 FROM links WHERE user_id = ? AND company_id = ?', [user.id, String(company)]), 'You don’t have access to that company.', 403); }
   checkAccess(user, company) { if (user.kind === 'key') need(user.company_id === company, 'This key is for another company.', 403); this.#belongs(user, company); }
   async createCompany(user, { company = {}, backup, demo } = {}) {
-    need((await this.me(user)).can_create, 'Only the person who set up this ERP can add companies.', 403);
+    need((await this.me(user)).can_create, 'Only the person who set up Vallam can add companies.', 403);
     need(this.db.get('SELECT count(*) AS n FROM links WHERE user_id = ?', [user.id]).n < 20, 'You already have 20 companies.');
     const cid = randomToken(12), name = str(backup ? backup.company : company.name, 'Company name', { req: true, max: 120 });
     await this.company(cid, 'create', { company, backup, demo, owner: { id: user.id, name: user.name, email: user.email } });
@@ -196,13 +197,29 @@ export class Directory {
   }
   renamed(company, name) { this.db.run('UPDATE companies SET name = ? WHERE id = ?', [name, company]); }
 
+  // ---- email: the password for a company's mail account is locked with a key kept here, apart from the books ----
+  async #key() {
+    this.db.run("INSERT INTO secrets (name, value) VALUES ('mail', ?) ON CONFLICT DO NOTHING", [randomToken()]);
+    return crypto.subtle.importKey('raw', unhex(this.db.get("SELECT value FROM secrets WHERE name = 'mail'").value), 'AES-GCM', false, ['encrypt', 'decrypt']);
+  }
+  async #seal(text) { const iv = crypto.getRandomValues(new Uint8Array(12)); return `${hex(iv)}.${hex(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await this.#key(), enc.encode(text)))}`; }
+  /** Only the part of the host that sends email calls this. It isn't reachable over the web. */
+  async unseal(sealed) { const [iv, box] = String(sealed).split('.'); try { return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unhex(iv) }, await this.#key(), unhex(box))); } catch { throw Object.assign(new Error('The saved mail password can’t be read any more. Type it again under Email, Set up.'), { final: true }); } }
+  async #admin(user, company, why) { this.#belongs(user, company); const s = await this.company(company, 'run', { user, op: 'session' }); need((s.me.perms.admin || 0) >= 3, why, 403); return s; }
+  #letter(user, company, args) { return this.company(company, 'run', { user: { system: true, name: user.name }, op: 'mail.system', args: { ...args, by: user.name } }); }
+  async mailSetup(user, { company, password, off, ...v }) {
+    await this.#admin(user, company, 'Your role doesn’t allow setting up email.');
+    await this.company(company, 'run', { user: { system: true, name: user.name }, op: 'mail.setup_save', args: off ? { off: true } : { host: v.host, port: v.port, user: v.user, from: v.from, name: v.name, pass: password ? await this.#seal(str(password, 'Password', { max: 400 })) : undefined } });
+  }
+  async mailTest(user, { company }) { await this.#admin(user, company, 'Your role doesn’t allow this.'); return { ...(await this.#letter(user, company, { kind: 'test', to: user.email })), to: user.email }; }
+
   // ---- invitations and password resets: one-time links the company hands over itself --------
   async #invite(token, kind) {
     const h = await sha(String(token || '')), i = this.db.get('SELECT * FROM invites WHERE hash = ? AND kind = ?', [h, kind]);
     if (!i || i.expires < this.now()) fail('That link has run out or was already used. Ask for a new one.', 410);
     return i;
   }
-  async invite(user, { company, email: e, role_id }) {
+  async invite(user, { company, email: e, role_id, send, origin }) {
     this.#belongs(user, company);
     e = email(e, 'Email', true);
     const roles = await this.company(company, 'run', { user, op: 'roles.list' }), role = roles.find((r) => r.id === int(role_id, 'Role')) || fail('Choose a role.');
@@ -213,7 +230,8 @@ export class Directory {
     const token = randomToken(24);
     this.db.run('DELETE FROM invites WHERE (company_id = ? AND email = ?) OR expires < ?', [company, e, this.now()]);
     this.db.run("INSERT INTO invites (hash, kind, company_id, email, role_id, by_name, expires) VALUES (?, 'join', ?, ?, ?, ?, ?)", [await sha(token), company, e, role.id, user.name, this.now() + 7 * DAY]);
-    return { token, email: e, role: role.name };
+    const sent = send ? await this.#letter(user, company, { kind: 'invite', to: e, role: role.name, link: `${origin}/#/join/${token}` }).then(() => true, () => false) : false;
+    return { token, email: e, role: role.name, sent };
   }
   async invites(user, { company }) {
     this.#belongs(user, company);
@@ -238,14 +256,15 @@ export class Directory {
     await this.#join(i, user);
     return { company: i.company_id };
   }
-  async resetLink(user, { company, user_id }) {
+  async resetLink(user, { company, user_id, send, origin }) {
     this.#belongs(user, company);
     const s = await this.company(company, 'run', { user, op: 'session' });
     need((s.me.perms.admin || 0) >= 3, 'Your role doesn’t allow this.', 403);
     const target = this.#user(int(user_id, 'Person')), members = await this.company(company, 'run', { user, op: 'members.list' }), m = members.find((x) => x.id === target.id) || fail('That person isn’t in this company.', 404);
     need(m.role_id !== 1 || s.me.role === 'Owner', 'Only an owner can reset another owner.', 403);
     need(this.db.get('SELECT count(*) AS n FROM links WHERE user_id = ?', [target.id]).n === 1, 'They also belong to another company, so one company alone can’t reset their password.', 403);
-    return { token: await this.makeReset(target.email, user.name) };
+    const token = await this.makeReset(target.email, user.name), sent = send ? await this.#letter(user, company, { kind: 'reset', to: target.email, link: `${origin}/#/reset/${token}` }).then(() => true, () => false) : false;
+    return { token, sent, email: target.email };
   }
   /** Also used by the command line on a self-hosted copy, for an owner who is locked out. */
   async makeReset(mail, by = 'The server') {
@@ -274,4 +293,4 @@ export class Directory {
 }
 /** What a signed-out visitor may call, and what needs a session. Keys can call none of these. */
 export const PUBLIC = ['status', 'register', 'login', 'inviteInfo', 'reset'];
-export const PRIVATE = ['me', 'logout', 'logoutAll', 'sessions', 'endSession', 'profile', 'changePassword', 'twoStepStart', 'twoStepOn', 'twoStepOff', 'createCompany', 'invite', 'invites', 'uninvite', 'accept', 'resetLink', 'createKey'];
+export const PRIVATE = ['me', 'logout', 'logoutAll', 'sessions', 'endSession', 'profile', 'changePassword', 'twoStepStart', 'twoStepOn', 'twoStepOff', 'createCompany', 'invite', 'invites', 'uninvite', 'accept', 'resetLink', 'createKey', 'mailSetup', 'mailTest'];

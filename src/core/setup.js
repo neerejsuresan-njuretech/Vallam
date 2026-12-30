@@ -1,7 +1,8 @@
 // Company set-up, users and roles, settings, history, backup.
 import { op, view, BUILTIN_ROLES, DEFAULTS, MODULES, Ctx } from './engine.js';
 import { TABLES, MIGRATIONS } from './schema.js';
-import { fail, need, dayText, str, int, id, optId, bool, date, email, gstin, oneOf, STATES, money } from './util.js';
+import { fail, need, dayText, str, int, id, optId, bool, date, email, gstin, pin, oneOf, STATES, money } from './util.js';
+import { taxRules } from './tax-rules.js';
 
 // code, name, type, group, role, money account, control account
 const CHART = [
@@ -35,11 +36,16 @@ function checkSettings(ctx, a) {
   const c = {};
   const set = (k, f) => { if (a[k] !== undefined) c[k] = f(a[k]); };
   set('name', (v) => str(v, 'Company name', { req: true, max: 120 }));
-  for (const [k, n, max] of [['legal_name', 'Legal name', 160], ['address', 'Address', 500], ['pan', 'PAN', 20], ['phone', 'Phone', 40], ['website', 'Website', 120], ['invoice_terms', 'Invoice terms', 1500], ['bank_details', 'Bank details', 500]]) set(k, (v) => str(v, n, { max }));
+  for (const [k, n, max] of [['legal_name', 'Legal name', 160], ['address', 'Address', 500], ['pan', 'PAN', 20], ['phone', 'Phone', 40], ['website', 'Website', 120], ['city', 'Town or city', 50], ['invoice_terms', 'Invoice terms', 1500], ['bank_details', 'Bank details', 500]]) set(k, (v) => str(v, n, { max }));
   set('email', (v) => email(v));
   set('state', (v) => (STATES[v] ? String(v) : fail('Choose a state.')));
   set('gstin', (v) => gstin(v));
-  for (const k of ['gst_registered', 'round_total', 'own_approval', 'block_credit']) set(k, (v) => bool(v));
+  set('pin', (v) => pin(v));
+  set('upi_id', (v) => { v = str(v, 'UPI ID', { max: 80 }); if (v && !/^[\w.-]{2,}@[A-Za-z][A-Za-z0-9.-]+$/.test(v)) fail('A UPI ID looks like name@bank.'); return v; });
+  for (const [k, n] of [['sales_goal', 'Sales goal'], ['eway_min', 'E-way bill limit']]) set(k, (v) => money(v, n));
+  set('remind_days', (v) => (Array.isArray(v) && v.length <= 10 ? [...new Set(v.map((d) => int(d, 'Days after the due date', { min: 1, max: 365 })))].sort((x, y) => x - y) : fail('Write the days as numbers.')));
+  set('tax_rules', (v) => taxRules(v));
+  for (const k of ['gst_registered', 'round_total', 'own_approval', 'block_credit', 'einv_on', 'gst_quarterly', 'remind_on', 'mail_copy']) set(k, (v) => bool(v));
   set('fy_month', (v) => int(v, 'First month of the year', { min: 1, max: 12 }));
   set('timezone', (v) => { try { new Intl.DateTimeFormat('en', { timeZone: v }); return v; } catch { return fail('That time zone isn’t known.'); } });
   set('lock_date', (v) => date(v, 'Books closed up to', { req: false }) || '');
@@ -51,6 +57,7 @@ function checkSettings(ctx, a) {
   set('gst_rates', (v) => (Array.isArray(v) && v.length ? [...new Set(v.map((r) => int(r, 'GST rate', { min: 0, max: 10000 })))].sort((x, y) => x - y) : fail('Keep at least one GST rate.')));
   set('units', (v) => (Array.isArray(v) && v.length ? [...new Set(v.map((u) => str(u, 'Unit', { max: 10, req: true }).toUpperCase()))] : fail('Keep at least one unit.')));
   set('logo', (v) => { v = str(v, 'Logo', { max: 200000 }); return !v || /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(v) ? v : fail('The logo must be a PNG, JPEG or WebP picture.'); });
+  set('logo_pdf', (v) => { v = str(v, 'Logo', { max: 200000 }); return !v || /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(v) ? v : fail('The logo for PDFs must be a JPEG.'); });
   const g = c.gstin ?? ctx.cfg.gstin, s = c.state ?? ctx.cfg.state;
   if (g && g.slice(0, 2) !== String(s)) fail(`The GSTIN starts with ${g.slice(0, 2)} (${STATES[g.slice(0, 2)]}), but the state chosen is ${STATES[s]}.`);
   return c;
@@ -67,6 +74,7 @@ export function createCompany(db, { company, owner }, now) {
     need(!ctx.val('SELECT count(*) FROM settings'), 'This company is already set up.');
     saveSettings(ctx, { ...checkSettings(ctx, { name: 'My company', ...company }), created: ctx.now });
     for (const [name, perms] of BUILTIN_ROLES) ctx.insert('roles', { name, perms: JSON.stringify(perms), builtin: 1 });
+    ctx.run("UPDATE emails SET status = 'failed', error = 'It was still waiting when the backup was made, so it was not sent from here.' WHERE status IN ('queued', 'sending')");
     ctx.insert('members', { user_id: owner.id, name: owner.name, email: owner.email, role_id: 1, joined: ctx.now });
     for (const [code, name, type, grp, role, m, control] of CHART) ctx.insert('accounts', { code, name, type, grp, role, money: m, control });
     for (const [name, prefix] of Object.entries(SERIES)) ctx.run('INSERT INTO series (name, prefix, yearly) VALUES (?, ?, 1)', [name, prefix]);
@@ -82,7 +90,7 @@ view('session', 'any', (ctx) => {
   return {
     me: { id: ctx.user.id, name: ctx.user.name, email: ctx.user.email, role: ctx.member?.role || 'System', perms: ctx.perms || {}, employee_id: ctx.val('SELECT id FROM employees WHERE user_id = ?', [ctx.user.id ?? -1]) ?? null },
     today: ctx.today, fy: ctx.fy, modules: MODULES, states: Object.entries(STATES).sort((a, b) => a[1].localeCompare(b[1])),
-    cfg: { ...c, bank_details: c.bank_details },
+    cfg: { ...c, logo_pdf: !!c.logo_pdf },
   };
 });
 /** Short lists that forms choose from. */
@@ -102,7 +110,7 @@ op('settings.save', 'admin:3', (ctx, a) => {
   const changed = Object.keys(c).filter((k) => JSON.stringify(c[k]) !== JSON.stringify(before[k]));
   if (changed.includes('state') && ctx.val("SELECT count(*) FROM docs WHERE type IN ('inv','bill') AND status = 'posted'")) fail('The state can’t change after invoices or bills are posted, because their GST depends on it.');
   saveSettings(ctx, c);
-  if (changed.length) ctx.log('settings.save', 'settings', null, `Settings changed: ${changed.join(', ').replace(/_/g, ' ')}`, Object.fromEntries(changed.filter((k) => k !== 'logo').map((k) => [k, [before[k], c[k]]])));
+  if (changed.length) ctx.log('settings.save', 'settings', null, `Settings changed: ${changed.join(', ').replace(/_/g, ' ')}`, Object.fromEntries(changed.filter((k) => !k.startsWith('logo')).map((k) => [k, [before[k], c[k]]])));
   return { ok: true };
 });
 view('series.list', 'admin:1', (ctx) => ctx.all('SELECT * FROM series ORDER BY yearly DESC, name'));
@@ -183,12 +191,12 @@ view('audit.list', 'admin:1', (ctx, a) => {
 view('backup.export', 'admin:3', (ctx) => {
   const data = {};
   for (const t of TABLES) data[t] = ctx.all(`SELECT * FROM ${t}`);
-  return { app: 'njure-erp', schema: MIGRATIONS.length, at: ctx.now, company: ctx.cfg.name, data };
+  return { app: 'vallam', schema: MIGRATIONS.length, at: ctx.now, company: ctx.cfg.name, data };
 });
 /** Load a backup into a new, empty company. People are not carried over, so nobody gains access by a file. */
 export function restoreCompany(db, backup, owner, now) {
-  need(backup?.app === 'njure-erp' && backup.data && typeof backup.data === 'object', 'That file isn’t a backup from this ERP.');
-  need(backup.schema <= MIGRATIONS.length, 'That backup comes from a newer version. Update this ERP first.');
+  need(['vallam', 'njure-erp'].includes(backup?.app) && backup.data && typeof backup.data === 'object', 'That file isn’t a backup from Vallam.');
+  need(backup.schema <= MIGRATIONS.length, 'That backup comes from a newer version. Update Vallam first.');
   const ctx = new Ctx(db, { system: true, name: owner.name }, now);
   db.tx(() => {
     need(!ctx.val('SELECT count(*) FROM settings'), 'A backup can only be loaded into a new company.');

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Runs the ERP on one computer: node src/server/node.js
+// Runs Vallam on one computer: node src/server/node.js
 // Settings come from the environment: PORT, HOST, DATA (folder for the databases), SIGNUP (first, open or closed), TRUST_PROXY (1 when behind a proxy that sets x-forwarded-*).
 import { createServer } from 'node:http';
 import { readFile, stat, mkdir, readdir, rm, writeFile, rename } from 'node:fs/promises';
@@ -12,13 +12,15 @@ import { handleApi, SECURITY } from './http.js';
 import { Directory } from '../core/directory.js';
 import { run, friendly, openCompany, createCompany, restoreCompany, AppError } from '../core/index.js';
 import { fillDemo } from '../core/demo.js';
+import { emptyOutbox } from './smtp.js';
+import { opener } from './smtp-node.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..'), PUBLIC = join(ROOT, 'public');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.ico': 'image/x-icon' };
 
-export function makeHost({ data, signup = 'first' }) {
+export function makeHost({ data, signup = 'first', mailCa }) {
   mkdirSync(join(data, 'companies'), { recursive: true });
-  const open = new Map(), file = (id) => join(data, 'companies', `${id}.db`);
+  const open = new Map(), waiting = new Set(), file = (id) => join(data, 'companies', `${id}.db`);
   const db = (id, create) => {
     if (!/^[0-9a-f]{24}$/.test(id)) throw new AppError('That company doesn’t exist.', 404);
     if (!open.has(id)) {
@@ -37,11 +39,24 @@ export function makeHost({ data, signup = 'first' }) {
         } catch (e) { d.close(); open.delete(id); for (const x of ['', '-wal', '-shm']) rmSync(file(id) + x, { force: true }); throw e; }
         return { ok: true };
       }
-      return run(db(id), a.user, a.op, a.args);
+      const r = run(db(id), a.user, a.op, a.args);
+      if (/^(mail|bulk)\./.test(a.op)) waiting.add(id);
+      return r;
     } catch (e) { throw friendly(e) || e; }
   };
   const dirDb = openDb(join(data, 'directory.db')), directory = new Directory(dirDb, { signup, company });
-  return { company, directory, call: async (m, ...a) => directory[m](...a), dbs: () => [['directory', dirDb], ...[...open].map(([k, v]) => [k, v])], close() { for (const d of open.values()) d.close(); dirDb.close(); }, openAll: async () => { for (const f of await readdir(join(data, 'companies'))) if (f.endsWith('.db')) db(f.slice(0, -3)); } };
+  
+  // Email goes out from here: at once for a company that has just written some, and every minute for the rest.
+  const local = process.env.MAIL_ALLOW_LOCAL === '1', post = { going: false };
+  const outbox = async (all) => {
+    if (post.going) return; post.going = true;
+    try {
+      const list = all ? [...open.keys()] : [...waiting]; waiting.clear();
+      for (const id of list) if (run(db(id), { system: true, name: 'Vallam' }, 'mail.due', {}).at) await emptyOutbox({ company: (m, a) => company(id, m, a), unseal: (x) => directory.unseal(x), open: opener({ local, ca: mailCa }), local });
+    } catch (e) { console.error('Email:', e.message); } finally { post.going = false; }
+  };
+  const remind = () => { for (const [id, d] of open) try { const me = { system: true, name: 'Vallam' }; if (run(d, me, 'mail.due', {}).remind) { run(d, me, 'mail.daily', {}); waiting.add(id); } } catch (e) { console.error('Reminders:', e.message); } };
+  return { company, directory, outbox, remind, waiting, call: async (m, ...a) => directory[m](...a), dbs: () => [['directory', dirDb], ...[...open].map(([k, v]) => [k, v])], close() { for (const d of open.values()) d.close(); dirDb.close(); }, openAll: async () => { for (const f of await readdir(join(data, 'companies'))) if (f.endsWith('.db')) db(f.slice(0, -3)); } };
 }
 
 /** A dated copy of every database each day, the last 14 kept. */
@@ -67,8 +82,10 @@ async function asset(path, req) {
   return new Response(req.method === 'HEAD' ? null : body, { headers: h });
 }
 
-export function serve({ data, port = 8080, hostName = '127.0.0.1', signup, trustProxy = false }) {
-  const host = makeHost({ data, signup });
+export function serve({ data, port = 8080, hostName = '127.0.0.1', signup, trustProxy = false, mailCa }) {
+  const host = makeHost({ data, signup, mailCa });
+  const soon = setInterval(() => { if (host.waiting.size) host.outbox(); }, 1000), often = setInterval(() => host.outbox(true), 60e3);
+  soon.unref(); often.unref();
   const server = createServer(async (q, s) => {
     try {
       const proto = trustProxy && q.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http', at = `${proto}://${q.headers.host || 'localhost'}${q.url}`, hasBody = !['GET', 'HEAD'].includes(q.method);
@@ -81,6 +98,7 @@ export function serve({ data, port = 8080, hostName = '127.0.0.1', signup, trust
     } catch (e) { console.error(e); if (!s.headersSent) s.writeHead(400); s.end(); }
   });
   server.requestTimeout = 60e3;
+  server.on('close', () => { clearInterval(soon); clearInterval(often); });
   return new Promise((ok, no) => { server.once('error', no); server.listen(port, hostName, () => ok({ server, host, port: server.address().port })); });
 }
 
@@ -89,14 +107,16 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const data = resolve(process.env.DATA || join(ROOT, 'data')), [cmd, arg] = process.argv.slice(2);
   if (cmd === 'reset-password') {
     const h = makeHost({ data }), t = await h.directory.makeReset(String(arg || '').toLowerCase());
-    console.log(`Open this address on the ERP within a day to set a new password:\n  /#/reset/${t}`);
+    console.log(`Open this address on Vallam within a day to set a new password:\n  /#/reset/${t}`);
     h.close();
   } else {
     const hostName = process.env.HOST || '127.0.0.1', { host, port, server } = await serve({ data, hostName, port: +(process.env.PORT ?? 8080), signup: process.env.SIGNUP || 'first', trustProxy: process.env.TRUST_PROXY === '1' });
-    console.log(`Njure ERP is running. Open http://${hostName === '0.0.0.0' ? 'localhost' : hostName}:${port}\nData is kept in ${data}`);
-    const daily = () => backup(host, data).catch((e) => console.error('Daily copy failed:', e.message));
+    console.log(`Vallam is running. Open http://${hostName === '0.0.0.0' ? 'localhost' : hostName}:${port}\nData is kept in ${data}`);
+    const daily = () => backup(host, data).catch((e) => console.error('Daily copy failed:', e.message)).then(() => host.openAll());
     daily();
     setInterval(daily, 3600e3).unref();
+    // Payment reminders go out in the morning, and once a day each at most.
+    setInterval(async () => { await host.openAll().catch(() => {}); host.remind(); }, 1800e3).unref();
     for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => server.close(() => { host.close(); process.exit(0); }) && server.closeIdleConnections());
   }
 }

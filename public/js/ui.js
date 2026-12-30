@@ -3,6 +3,9 @@ import { html, render, useState, useEffect, useRef, useMemo, useCallback, useLay
 import { ICONS } from './icons.js';
 import { rupees } from './util.js';
 import { api } from './api.js';
+import { MODS, hue } from './mods.js';
+import { Pier } from './scene.js';
+export { MODS, hue };
 export { html, render, useState, useEffect, useRef, useMemo, useCallback, useLayoutEffect };
 
 // ---- shared state ----------------------------------------------------------------
@@ -18,7 +21,7 @@ export const today = () => app.session?.today || new Date().toISOString().slice(
 const parse = (h) => { const [path, qs] = h.replace(/^#?\/?/, '').split('?'); return { path, parts: path.split('/').filter(Boolean).map(decodeURIComponent), q: Object.fromEntries(new URLSearchParams(qs || '')) }; };
 const memory = { on: false, list: [''], at: 0 };
 export function useMemoryRoutes() { memory.on = true; }
-const land = (h) => { app.route = parse(h); app.sideOpen = false; closeAll(); redraw(); scrollTo(0, 0); };
+const land = (h) => { app.route = parse(h); app.sideOpen = false; closeAll(); document.body.classList.remove('picking'); redraw(); scrollTo(0, 0); };
 export function go(path, { replace = false } = {}) {
   if (!memory.on) { if (replace) { history.replaceState(null, '', '#/' + path); land(path); } else if (location.hash === '#/' + path) land(path); else location.hash = '#/' + path; return; }
   if (replace) memory.list[memory.at] = path; else { memory.list = memory.list.slice(0, memory.at + 1); memory.list.push(path); memory.at++; }
@@ -35,7 +38,7 @@ export function startRoutes() {
 }
 export const setQuery = (q) => { const s = new URLSearchParams(Object.entries({ ...app.route.q, ...q }).filter(([, v]) => v !== '' && v !== null && v !== undefined)).toString(); go(app.route.path + (s ? '?' + s : ''), { replace: true }); };
 
-// ---- talking to the ERP -----------------------------------------------------------------
+// ---- talking to Vallam -----------------------------------------------------------------
 export async function op(name, args) {
   app.busy++; redraw();
   try { return await api.op(app.company, name, args); } catch (e) { if (e.status === 401) { app.me = null; app.session = null; } throw e; } finally { app.busy--; redraw(); }
@@ -50,7 +53,7 @@ export function useOp(name, args = {}, when = true) {
   return { data: same || s.data === undefined ? s.data : s.data, error: s.error, loading: s.key !== key, stale: !same };
 }
 export const refreshLists = async () => { app.lists = await op('lists'); redraw(); };
-/** Run a change: shows what went wrong, asks when the ERP wants a yes first, then refreshes the screen. */
+/** Run a change: shows what went wrong, asks when Vallam wants a yes first, then refreshes the screen. */
 export async function change(name, args = {}, { done, quiet } = {}) {
   const rid = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
   for (let extra = {}; ;) {
@@ -89,7 +92,8 @@ const TONE = { paid: 'good', posted: 'good', approved: 'good', confirmed: 'info'
 const WORD = { pending: 'waiting for a yes', used: 'used up', rejected: 'turned down' };
 export const Tag = ({ s, text }) => html`<span class=${`tag ${TONE[s] ?? ''}`}>${text || (WORD[s] || s || '').replace(/^./, (c) => c.toUpperCase())}</span>`;
 export const Note = ({ kind = '', children }) => html`<div class=${`note ${kind}`} role=${kind === 'bad' ? 'alert' : null}><${Icon} n=${kind === 'bad' || kind === 'warn' ? 'alert' : kind === 'good' ? 'check' : 'info'}/><div>${children}</div></div>`;
-export const Page = ({ title, sub, up, acts, children }) => html`<div class="page"><div class="head"><div>${up && html`<div class="crumb"><${Link} to=${up[0]}>${up[1]}<//></div>`}<h1>${title}</h1>${sub && html`<div class="sub">${sub}</div>`}</div>${acts && html`<div class="row acts">${acts}</div>`}</div>${children}</div>`;
+export const Chip = ({ m, n }) => html`<span class="chip" style=${m === undefined ? '' : hue(m)}><${Icon} n=${n || MODS[m]?.[1]}/></span>`;
+export const Page = ({ title, sub, up, acts, children }) => html`<div class="page"><div class="head"><div class="ttl">${MODS[app.route.parts[0] || ''] && html`<${Chip} m=${app.route.parts[0] || ''}/>`}<div>${up && html`<div class="crumb"><${Link} to=${up[0]}>${up[1]}<//></div>`}<h1>${title}</h1>${sub && html`<div class="sub">${sub}</div>`}</div></div>${acts && html`<div class="row acts">${acts}</div>`}</div>${children}</div>`;
 export const Panel = ({ title, acts, flush, children, ...p }) => html`<section class=${`panel ${flush ? 'flush' : ''}`} ...${p}>${(title || acts) && html`<div class="ph">${title && html`<h2>${title}</h2>`}<span class="grow"/>${acts}</div>`}${children}</section>`;
 export const Failed = ({ e }) => html`<${Note} kind="bad">${e.message}<//>`;
 /** Shows the content once it has loaded, or what went wrong. */
@@ -196,15 +200,16 @@ export const formBox = (title, fields, value, name, { size, submit, done = 'Save
 
 // ---- lists -----------------------------------------------------------------------------------------------
 /** cols: { k, t: heading, f: row => content, a: 'r' to align right, p: place on a phone (title, right, sub, badge, no), v: row => plain value for sorting and files, sum } */
-export function Table({ cols, rows, link, onRow, empty, foot, sort: first, dim, limit = 200 }) {
+export function Table({ cols, rows, link, onRow, empty, foot, sort: first, dim, limit = 200, pick }) {
   const [sort, setSort] = useState(first || null), [max, more] = useState(limit), val = (c, r) => (c.v ? c.v(r) : r[c.k]);
   cols = cols.filter(Boolean);
   const list = useMemo(() => { if (!sort) return rows; const c = cols[sort[0]]; return [...rows].sort((a, b) => { const x = val(c, a) ?? '', y = val(c, b) ?? ''; return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'en', { numeric: true })) * sort[1]; }); }, [rows, sort]);
-  if (!rows.length) return html`<div class="empty">${empty || 'Nothing here yet.'}</div>`;
+  if (!rows.length) return html`<div class="empty"><${Pier}/>${empty || 'Nothing here yet.'}</div>`;
+  const every = pick && rows.every((r) => pick.has(r)), some = pick && !every && rows.some((r) => pick.has(r));
   const sums = cols.some((c) => c.sum), named = cols.some((c) => c.p === 'title'), place = (c, j) => `p-${c.p || (j === 0 && !named ? 'title' : 'sub')}`;
-  return html`<div class="scroll"><table class="cardy"><thead><tr>${cols.map((c, i) => html`<th class=${c.a || ''} aria-sort=${sort?.[0] === i ? (sort[1] > 0 ? 'ascending' : 'descending') : null}>${c.t ? html`<button type="button" onClick=${() => setSort(sort?.[0] === i ? [i, -sort[1]] : [i, c.a === 'r' ? -1 : 1])}>${c.t}${sort?.[0] === i && html`<${Icon} n=${sort[1] > 0 ? 'up' : 'arrowdown'}/>`}</button>` : ''}</th>`)}</tr></thead>
-    <tbody>${list.slice(0, max).map((r, i) => { const to = link?.(r); return html`<tr key=${r.id ?? i} class=${`${to || onRow ? 'go' : ''} ${dim?.(r) ? 'dim' : ''}`} onClick=${(e) => { if (e.target.closest('a,button,input,select')) return; if (to) go(to); else onRow?.(r); }}>${cols.map((c, j) => { const x = c.f ? c.f(r) : r[c.k]; return html`<td class=${`${c.a || ''} ${/(^|_)(date|no|month)$|joined|expires|bought|^at$|^seen|^created$/.test(c.k) ? 'nowrap' : ''} ${place(c, j)}`}>${to && (c.p === 'title' || (!cols.some((q) => q.p === 'title') && j === 0)) ? html`<a href=${'#/' + to}>${x}</a>` : x}</td>`; })}</tr>`; })}</tbody>
-    ${(foot || sums) && html`<tfoot>${foot || html`<tr>${cols.map((c, i) => html`<td class=${`${c.a || ''} ${c.sum && c.p !== 'right' ? 'only-table' : ''}`}>${c.sum ? money(rows.reduce((t, r) => t + (val(c, r) || 0), 0)) : i === 0 ? 'Total' : ''}</td>`)}</tr>`}</tfoot>`}</table>
+  return html`<div class="scroll"><table class=${`cardy ${pick?.on ? 'sel' : ''}`}><thead><tr>${pick && html`<th class="pick"><input type="checkbox" aria-label="Choose all of them" checked=${every} ref=${(el) => { if (el) el.indeterminate = !!some; }} onChange=${() => pick.set(rows, !every)}/></th>`}${cols.map((c, i) => html`<th class=${c.a || ''} aria-sort=${sort?.[0] === i ? (sort[1] > 0 ? 'ascending' : 'descending') : null}>${c.t ? html`<button type="button" onClick=${() => setSort(sort?.[0] === i ? [i, -sort[1]] : [i, c.a === 'r' ? -1 : 1])}>${c.t}${sort?.[0] === i && html`<${Icon} n=${sort[1] > 0 ? 'up' : 'arrowdown'}/>`}</button>` : ''}</th>`)}</tr></thead>
+    <tbody>${list.slice(0, max).map((r, i) => { const to = link?.(r); return html`<tr key=${r.id ?? i} class=${`${to || onRow ? 'go' : ''} ${dim?.(r) ? 'dim' : ''} ${pick?.has(r) ? 'picked' : ''}`} onClick=${(e) => { if (e.target.closest('a,button,input,select,label')) return; if (pick?.on || (pick && (e.ctrlKey || e.metaKey))) pick.set([r], !pick.has(r)); else if (to) go(to); else onRow?.(r); }}>${pick && html`<td class="pick"><input type="checkbox" aria-label=${`Choose ${r.no || r.name || r.party || r.title || r.id}`} checked=${pick.has(r)} onClick=${(e) => { if (e.shiftKey && pick.last !== null) { const a = list.findIndex((x) => pick.key(x) === pick.last); if (a >= 0) pick.set(list.slice(Math.min(a, i), Math.max(a, i) + 1), true); } }} onChange=${(e) => pick.set([r], e.target.checked)}/></td>`}${cols.map((c, j) => { const x = c.f ? c.f(r) : r[c.k]; return html`<td class=${`${c.a || ''} ${/(^|_)(date|no|month)$|joined|expires|bought|^at$|^seen|^created$/.test(c.k) ? 'nowrap' : ''} ${place(c, j)}`}>${to && (c.p === 'title' || (!cols.some((q) => q.p === 'title') && j === 0)) ? html`<a href=${'#/' + to}>${x}</a>` : x}</td>`; })}</tr>`; })}</tbody>
+    ${(foot || sums) && html`<tfoot>${foot || html`<tr>${pick && html`<td class="pick"></td>`}${cols.map((c, i) => html`<td class=${`${c.a || ''} ${c.sum && c.p !== 'right' ? 'only-table' : ''}`}>${c.sum ? money(rows.reduce((t, r) => t + (val(c, r) || 0), 0)) : i === 0 ? 'Total' : ''}</td>`)}</tr>`}</tfoot>`}</table>
     ${list.length > max && html`<div class="c" style="padding:12px"><${Btn} onClick=${() => more(max + 500)}>Show more (${list.length - max} left)<//></div>`}</div>`;
 }
 const cell = (v) => { v = v === null || v === undefined ? '' : String(v); if (/^[=+\-@\t\r]/.test(v) && !/^-?\d+(\.\d+)?$/.test(v)) v = "'" + v; return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; }; // a leading = would run as a formula in Excel
@@ -221,11 +226,47 @@ export function Search({ value, onChange, placeholder = 'Search' }) {
   const [t, set] = useState(value || ''), timer = useRef();
   return html`<div class="q"><input type="search" aria-label=${placeholder} placeholder=${placeholder} value=${t} onInput=${(e) => { const x = e.target.value; set(x); clearTimeout(timer.current); timer.current = setTimeout(() => onChange(x), 250); }}/></div>`;
 }
+// ---- choosing many rows and doing one thing to all of them ----------------------------------------------------
+export function usePick(rows, key = (r) => r.id) {
+  const [got, set] = useState(() => new Set()), [on, turn] = useState(false), last = useRef(null), live = rows.filter((r) => got.has(key(r)));
+  useEffect(() => { document.body.classList.toggle('picking', live.length > 0); return () => document.body.classList.remove('picking'); }, [live.length > 0]);
+  return { on, turn: (x) => { turn(x); if (!x) set(new Set()); }, rows: live, key, get last() { return last.current; }, has: (r) => got.has(key(r)), clear: () => { set(new Set()); turn(false); }, set: (list, yes) => { set((o) => { const n = new Set(o); for (const r of list) yes ? n.add(key(r)) : n.delete(key(r)); return n; }); last.current = list.length === 1 ? key(list[0]) : null; } };
+}
+/** Runs one operation on each chosen record. Those that can't be done are listed with the reason; the rest go through. */
+export async function bulk(name, rows, args = {}, { done = 'done', label = (r) => r.no || r.name || r.title || `#${r.id}`, id = (r) => r.id } = {}) {
+  const failed = []; let ok = 0; const results = [];
+  for (let i = 0; i < rows.length; i += 200) {
+    const part = rows.slice(i, i + 200), r = await op('bulk.run', { op: name, rows: part.map((x) => ({ id: id(x), ...(typeof args === 'function' ? args(x) : args) })), rid: `${Date.now().toString(36)}${i}${Math.random().toString(36).slice(2, 8)}` });
+    r.results.forEach((x, j) => { if (x.error) failed.push([label(part[j]), x.error]); else { ok++; results.push(x.result); } });
+  }
+  touch(); if (/^(accounts|warehouses|staff|projects|members|items|parties)\./.test(name)) refreshLists().catch(() => {});
+  if (ok) toast(`${ok.toLocaleString('en-IN')} ${done}`);
+  if (failed.length) open(ok ? `${failed.length} couldn’t be done` : 'None of them could be done', (close) => html`<p>${ok ? 'The others went through. These stay as they were:' : 'Nothing was changed:'}</p><ul class="hist">${failed.slice(0, 200).map(([n, m]) => html`<li><b>${n}</b><small>${m}</small></li>`)}</ul><div class="foot"><${Btn} kind="p" onClick=${() => close()}>Close<//></div>`);
+  return { ok, failed, results };
+}
+/** An action for many rows: { t, icon, op, args, ok: row => may it be done, ask, form, value, danger, done, run }. */
+async function act(a, rows, pick) {
+  let v = {};
+  if (a.form) { v = await open(`${a.t}: ${rows.length}`, (close) => html`${a.text && html`<p>${a.text}</p>`}<${Form} fields=${typeof a.form === 'function' ? a.form(rows) : a.form} value=${a.value || {}} submit=${a.yes || a.t} cancel=${() => close()} onSave=${(x) => close(x)}/>`, { size: 'slim' }); if (!v) return; }
+  else if (a.ask || a.danger) { const x = await ask({ title: `${a.t}: ${rows.length}?`, text: a.text, input: a.ask?.input, must: a.ask?.must, yes: a.yes || a.t, no: a.danger ? 'Leave them' : 'Not now', danger: a.danger }); if (x === null || x === undefined || x === false) return; if (a.ask?.input) v = { [a.ask.k || 'reason']: x }; }
+  try { if (a.run) await a.run(rows, v); else await bulk(a.op, rows, typeof a.args === 'function' ? (r) => a.args(r, v) : { ...a.args, ...v }, a); pick.clear(); } catch (e) { if (!e.silent) toast(e.message, 'bad'); }
+}
+export function Many({ pick, actions = [], sum }) {
+  const [busy, wait] = useState(false), rows = pick.rows;
+  if (!rows.length) return null;
+  const list = (typeof actions === 'function' ? actions(rows) : actions).filter(Boolean), total = sum && rows.reduce((t, r) => t + (sum(r) || 0), 0);
+  return html`<div class="many" role="region" aria-label="What to do with the chosen ones"><div class="n" aria-live="polite">${rows.length.toLocaleString('en-IN')} chosen${sum ? html`<small>${rupees(total)}</small>` : ''}</div><div class="do">${list.map((a) => { const fit = a.ok ? rows.filter(a.ok) : rows; return html`<button type="button" key=${a.t} class=${a.danger ? 'd' : ''} disabled=${busy || !fit.length} title=${fit.length ? '' : a.none || 'None of the chosen ones can have this done'} onClick=${async () => { wait(true); await act(a, fit, pick); wait(false); }}>${a.icon && html`<${Icon} n=${a.icon} size="17"/>`}${a.t}${fit.length && fit.length < rows.length ? html`<small>${fit.length} of ${rows.length}</small>` : ''}</button>`; })}</div><button class="ic" aria-label="Choose none" onClick=${pick.clear}><${Icon} n="x"/></button></div>`;
+}
+/** A table whose rows can be chosen, with the bar of actions. Every one can at least be saved as an Excel file. */
+export function PickTable({ actions = [], name = 'Chosen', sum, rows, cols, k, file = true, ...p }) {
+  const pick = usePick(rows, k), all = cols.filter(Boolean), extra = file ? [{ t: 'Excel file', icon: 'download', run: (list) => exportRows(name, all, list) }] : [];
+  return html`<div class="row choose" style="padding:10px 14px 0;justify-content:flex-end">${rows.length > 0 && html`<${Btn} kind="s" icon="check" onClick=${() => pick.turn(!pick.on)}>${pick.on ? 'Done choosing' : 'Choose'}<//>`}</div><${Table} ...${p} cols=${cols} rows=${rows} pick=${pick}/><${Many} pick=${pick} sum=${sum} actions=${typeof actions === 'function' ? (r) => [...actions(r), ...extra] : [...actions, ...extra]}/>`;
+}
 /** The usual list screen: filters on top, the table, a button to add. */
-export function ListPage({ title, sub, name, args = {}, cols, link, onRow, acts, filters, search = true, empty, pick = (d) => d, foot, dim, above, file }) {
+export function ListPage({ title, sub, name, args = {}, cols, link, onRow, acts, filters, search = true, empty, pick = (d) => d, foot, dim, above, file, many = [], sum }) {
   const { q } = app.route, r = useOp(name, { ...args, ...(q.q ? { q: q.q } : {}) }), got = r.data ? (Array.isArray(r.data) ? r.data : r.data.rows || []) : [], rows = r.data ? pick(r.data) : [], all = cols.filter(Boolean);
   return html`<${Page} title=${title} sub=${sub} acts=${acts}>${above}<div class="bar">${filters}${search && html`<${Search} value=${q.q} onChange=${(x) => setQuery({ q: x })}/>`}<span class="grow"/>${file !== false && html`<${Export} name=${file || title} cols=${all} rows=${rows}/>`}</div>
-    <${Panel} flush><${Wait} r=${r}>${(d) => html`<${Table} cols=${all} rows=${rows} link=${link} onRow=${onRow} dim=${dim} foot=${foot?.(d)} empty=${q.q ? 'Nothing matches that.' : empty}/>`}<//><//>${args.limit && got.length >= args.limit && html`<p class="mute small" style="margin-top:8px">These are the newest ${args.limit.toLocaleString('en-IN')}. Search or change the dates to see older ones.</p>`}<//>`;
+    <${Panel} flush><${Wait} r=${r}>${(d) => html`<${PickTable} actions=${many} name=${file || title} sum=${sum} cols=${all} rows=${rows} link=${link} onRow=${onRow} dim=${dim} foot=${foot?.(d)} empty=${q.q ? 'Nothing matches that.' : empty}/>`}<//><//>${args.limit && got.length >= args.limit && html`<p class="mute small" style="margin-top:8px">These are the newest ${args.limit.toLocaleString('en-IN')}. Search or change the dates to see older ones.</p>`}<//>`;
 }
 /** Financial years since the company started, for narrowing a long list. */
 export function Years() {

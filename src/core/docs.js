@@ -39,6 +39,22 @@ function sourceLines(ctx, src, target) {
   return TYPES[target].goods ? list.filter((l) => l.kind === 'stock') : list;
 }
 
+const readJson = (v) => { if (!v) return {}; if (typeof v === 'object') return v; try { return JSON.parse(v) || {}; } catch { return {}; } };
+export const VEHICLE = /^[A-Z]{2}\d{1,2}[A-Z]{0,3}\d{4}$|^(DF|AF|BP|NP|TM|TR)[A-Z0-9]{4,13}$|^\d{2}BH\d{4}[A-Z]{1,2}$/;
+/** How the goods travel: kept with the paper, used for the e-way bill. */
+export function transport(v) {
+  v = readJson(v);
+  const r = { mode: oneOf(String(v.mode || ''), 'Travels by', ['', '1', '2', '3', '4'], ''), km: int(v.km, 'Distance', { min: 0, max: 4000, def: 0 }), vehicle: str(v.vehicle, 'Vehicle number', { max: 20 }).toUpperCase().replace(/[\s-]/g, ''), odc: bool(v.odc), id: str(v.id, 'Transporter ID', { max: 15 }).toUpperCase(), name: str(v.name, 'Transporter', { max: 100 }), doc: str(v.doc, 'Transport document', { max: 15 }), doc_date: date(v.doc_date, 'Transport document date', { req: false }) || '' };
+  if (r.vehicle && !VEHICLE.test(r.vehicle)) fail('The vehicle number should look like KL07AB1234.');
+  if (r.id && !/^[0-9A-Z]{15}$/.test(r.id)) fail('A transporter ID has 15 letters and digits.');
+  return Object.values(r).some(Boolean) ? JSON.stringify(r) : '';
+}
+function shipping(v) {
+  v = readJson(v);
+  const r = { bill: str(v.bill, 'Shipping bill number', { max: 20 }), date: date(v.date, 'Shipping bill date', { req: false }) || '', port: str(v.port, 'Port code', { max: 10 }).toUpperCase() };
+  return Object.values(r).some(Boolean) ? JSON.stringify(r) : '';
+}
+
 function build(ctx, type, a, old) {
   const t = TYPES[type], cfg = ctx.cfg, sales = t.side === 'customer';
   const party = ctx.row('parties', id(a.party_id, sales ? 'Customer' : 'Supplier'), sales ? 'Customer' : 'Supplier');
@@ -68,7 +84,12 @@ function build(ctx, type, a, old) {
     const dup = ctx.get("SELECT no, id FROM docs WHERE type = 'bill' AND party_id = ? AND ref = ? COLLATE NOCASE AND status <> 'cancelled' AND id <> ?", [party.id, h.ref, old?.id || 0]);
     if (dup) fail(`Bill ${h.ref} from ${party.name} is already entered${dup.no ? ` as ${dup.no}` : ''}.`, 409);
   }
-  const interstate = h.pos_state !== String(cfg.state), pool = src ? new Map(sourceLines(ctx, src, type).map((l) => [l.id, l])) : null, taken = new Map();
+  // Sales to a special economic zone or abroad: always IGST, or none at all under a letter of undertaking.
+  const zero = sales && ['sez', 'overseas'].includes(party.gst_kind);
+  if (party.gst_kind === 'overseas' && sales) h.pos_state = '96';
+  h.lut = zero && bool(a.lut, src ? !!src.lut : true);
+  h.transport = transport(a.transport ?? (old ? old.transport : src?.transport)); h.export = zero ? shipping(a.export ?? (old ? old.export : '')) : '';
+  const interstate = zero || h.pos_state !== String(cfg.state), pool = src ? new Map(sourceLines(ctx, src, type).map((l) => [l.id, l])) : null, taken = new Map();
   need(Array.isArray(a.lines) && a.lines.length, 'Add at least one line.');
   need(a.lines.length <= 300, 'One document can hold 300 lines at most.');
   const lines = a.lines.map((l, i) => {
@@ -85,7 +106,7 @@ function build(ctx, type, a, old) {
     const rate = money(l.rate, `Rate on ${n}`, { def: from ? from.rate : item ? (sales ? item.sale_price : item.buy_price) : undefined });
     const disc = int(l.disc, `Discount on ${n}`, { min: 0, max: 10000, def: from ? from.disc : 0 });
     let gst = int(l.gst, `GST on ${n}`, { min: 0, max: 10000, def: from ? from.gst : item?.gst ?? 0 });
-    if (sales && !cfg.gst_registered) gst = 0;
+    if (sales && (!cfg.gst_registered || h.lut)) gst = 0;
     let accountId = optId(l.account_id, `Account on ${n}`) ?? from?.account_id ?? null;
     if (accountId) {
       const acc = ctx.row('accounts', accountId, `Account on ${n}`);
@@ -248,6 +269,8 @@ export function cancelDoc(ctx, docId, reason) {
   if (d.status === 'posted') {
     need(why, 'Say why it is being cancelled.');
     if (lines.some((l) => l.billed && ['dn', 'grn'].includes(d.type))) fail(`${d.no} is already billed. Cancel that ${d.type === 'dn' ? 'invoice' : 'bill'} first.`, 409);
+    if (ctx.val("SELECT 1 FROM einvoices WHERE doc_id = ? AND status = 'done'", [d.id])) fail(`${d.no} has an e-invoice. Cancel that on the government’s portal first, within 24 hours of making it, and record it here. After that, make a credit note instead.`, 409);
+    if (ctx.val("SELECT 1 FROM ewaybills WHERE doc_id = ? AND status = 'active'", [d.id])) fail(`${d.no} has an e-way bill. Cancel that on the government’s portal first, and record it here.`, 409);
     if (lines.some((l) => l.returned)) fail(`${d.no} has a ${d.type === 'inv' ? 'credit' : 'debit'} note against it. Cancel that first.`, 409);
     if (ctx.val("SELECT count(*) FROM timesheets WHERE invoice_id = ?", [d.id])) ctx.run("UPDATE timesheets SET invoice_id = NULL, status = 'approved' WHERE invoice_id = ?", [d.id]);
     if (d.type === 'cn' || d.type === 'dbn') unmatchAll(ctx, 'doc', d.id);
@@ -318,7 +341,7 @@ for (const mod of ['sales', 'purchases']) {
     else if (st === 'to_bill') w("d.status = 'posted' AND EXISTS (SELECT 1 FROM doc_lines l WHERE l.doc_id = d.id AND l.billed < l.qty)");
     else if (st) w('d.status = ?', st);
     const limit = int(a.limit, 'Limit', { min: 1, max: 5000, def: 100 }), off = int(a.offset, 'Offset', { min: 0, def: 0 }), W = where.join(' AND ');
-    const rows = ctx.all(`SELECT d.id, d.type, d.no, d.date, d.due_date, d.party_id, p.name AS party, d.ref, d.status, d.taxable, d.cgst + d.sgst + d.igst AS tax, d.total, d.settled, d.counter, d.opening, d.created_by,
+    const rows = ctx.all(`SELECT d.id, d.type, d.no, d.date, d.due_date, d.party_id, p.name AS party, d.ref, d.status, d.emailed_at, p.email AS party_email, d.taxable, d.cgst + d.sgst + d.igst AS tax, d.total, d.settled, d.counter, d.opening, d.created_by,
       (SELECT CASE WHEN sum(x.qty) > 0 THEN sum(x.moved) * 100 / sum(x.qty) END FROM doc_lines x JOIN items i ON i.id = x.item_id WHERE x.doc_id = d.id AND i.kind = 'stock') AS moved_pc, (SELECT CASE WHEN sum(qty) > 0 THEN sum(billed) * 100 / sum(qty) END FROM doc_lines WHERE doc_id = d.id) AS billed_pc
       FROM docs d JOIN parties p ON p.id = d.party_id WHERE ${W} ORDER BY d.date DESC, d.id DESC LIMIT ? OFFSET ?`, [...p, limit, off]);
     const s = ctx.get(`SELECT count(*) AS count, coalesce(sum(CASE WHEN d.status <> 'cancelled' THEN d.total END), 0) AS total, coalesce(sum(CASE WHEN d.status = 'posted' THEN d.total - d.settled END), 0) AS open FROM docs d JOIN parties p ON p.id = d.party_id WHERE ${W}`, p);
@@ -329,7 +352,7 @@ for (const mod of ['sales', 'purchases']) {
     typeOf(ctx, d.type, mod); allow(ctx, d.type, 1);
     const lines = ctx.all('SELECT l.*, i.sku, i.name AS item, i.kind FROM doc_lines l LEFT JOIN items i ON i.id = l.item_id WHERE l.doc_id = ? ORDER BY l.pos', [d.id]);
     if (!ctx.can('accounts', 1) && !ctx.can('reports', 1)) for (const l of lines) if (TYPES[d.type].mod === 'sales') delete l.cost;
-    return { ...d, state: stateOf(d, ctx.today), type_name: TYPES[d.type].name, words: amountInWords(d.total), lines, party: ctx.row('parties', d.party_id, 'Party'), warehouse: ctx.val('SELECT name FROM warehouses WHERE id = ?', [d.warehouse_id]),
+    return { ...d, transport: readJson(d.transport), export: readJson(d.export), einvoice: ctx.get('SELECT * FROM einvoices WHERE doc_id = ?', [d.id]) || null, eway: ctx.get('SELECT * FROM ewaybills WHERE doc_id = ? ORDER BY id DESC', [d.id]) || null, state: stateOf(d, ctx.today), type_name: TYPES[d.type].name, words: amountInWords(d.total), lines, party: ctx.row('parties', d.party_id, 'Party'), warehouse: ctx.val('SELECT name FROM warehouses WHERE id = ?', [d.warehouse_id]),
       project: ctx.val('SELECT name FROM projects WHERE id = ?', [d.project_id]), source: d.source_id ? ctx.get('SELECT id, type, no FROM docs WHERE id = ?', [d.source_id]) : null, next: ctx.all('SELECT id, type, no, status, total FROM docs WHERE source_id = ? ORDER BY id', [d.id]),
       matches: ctx.all(`SELECT m.id, m.amount, m.date, CASE WHEN m.dr_kind = 'doc' AND m.dr_id = ?1 THEN m.cr_kind ELSE m.dr_kind END AS kind, CASE WHEN m.dr_kind = 'doc' AND m.dr_id = ?1 THEN m.cr_id ELSE m.dr_id END AS other FROM matches m WHERE (m.dr_kind = 'doc' AND m.dr_id = ?1) OR (m.cr_kind = 'doc' AND m.cr_id = ?1) ORDER BY m.id`, [d.id])
         .map((m) => ({ ...m, ...(m.kind === 'pay' ? ctx.get('SELECT no, mode, ref FROM payments WHERE id = ?', [m.other]) : ctx.get('SELECT no, type FROM docs WHERE id = ?', [m.other])) })),
@@ -345,7 +368,15 @@ for (const mod of ['sales', 'purchases']) {
     need(lines.length, `Nothing is left on ${s.no} for that.`);
     return { type: a.type, source_id: s.id, source_no: s.no, party_id: s.party_id, party: ctx.val('SELECT name FROM parties WHERE id = ?', [s.party_id]), pos_state: s.pos_state, warehouse_id: s.warehouse_id, project_id: s.project_id, inclusive: s.inclusive, itc: s.itc, ref: a.type === 'bill' || a.type === 'dbn' ? '' : s.ref, terms: s.terms, notes: '', lines };
   });
+  /** Vehicle and distance often come after the paper is posted, so they can be added then. */
+  op(`${mod}.transport`, edit, (ctx, a) => { const d = ctx.row('docs', id(a.id, 'Document'), 'Document'); typeOf(ctx, d.type, mod); need(d.status !== 'cancelled', `${d.no} is cancelled.`); const now = readJson(d.transport), t = transport({ ...now, ...a.transport }); ctx.update('docs', d.id, { transport: t }); ctx.log(`${mod}.transport`, d.type, d.id, `${TYPES[d.type].name} ${d.no || 'draft'}: transport details changed`); });
   op(`${mod}.save`, edit, (ctx, a) => { typeOf(ctx, a.type, mod); return saveDoc(ctx, a.type, a); });
+  /** A new draft with the same lines, dated today. */
+  op(`${mod}.copy`, edit, (ctx, a) => {
+    const d = ctx.row('docs', id(a.id, 'Document'), 'Document'); typeOf(ctx, d.type, mod);
+    need(['quote', 'so', 'inv', 'po'].includes(d.type), `A ${TYPES[d.type].name.toLowerCase()} can’t be copied.`);
+    return saveDoc(ctx, d.type, { party_id: d.party_id, pos_state: d.pos_state, warehouse_id: d.warehouse_id, project_id: d.project_id, inclusive: d.inclusive, notes: d.notes, terms: d.terms, lut: d.lut, lines: ctx.all('SELECT item_id, account_id, description, hsn, unit, qty, rate, disc, gst FROM doc_lines WHERE doc_id = ? ORDER BY pos', [d.id]) });
+  });
   op(`${mod}.post`, [`${mod}:3`, 'stock:3'], (ctx, a) => { need(own.includes(ctx.row('docs', id(a.id, 'Document'), 'Document').type), 'Not handled here.'); return postDoc(ctx, a.id, a); });
   op(`${mod}.cancel`, edit, (ctx, a) => { need(own.includes(ctx.row('docs', id(a.id, 'Document'), 'Document').type), 'Not handled here.'); return cancelDoc(ctx, a.id, a.reason); });
   op(`${mod}.step`, `${mod}:2`, (ctx, a) => {

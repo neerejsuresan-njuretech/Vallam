@@ -1,11 +1,13 @@
 // Warehouses, stock corrections, transfers and counts, and manufacturing.
 import { op, view } from './engine.js';
 import { post, reverse, stockIn, stockOut, unmove, stockDiffLines, onHand, openPeriod } from './post.js';
-import { fail, need, str, int, id, optId, bool, date, money, oneOf, mulDiv, rupees, qtyText, sum } from './util.js';
+import { fail, need, str, int, id, optId, bool, date, money, oneOf, mulDiv, rupees, qtyText, sum, pin } from './util.js';
 
 op('warehouses.save', 'stock:3', (ctx, a) => {
   const old = a.id ? ctx.row('warehouses', id(a.id, 'Warehouse'), 'Warehouse') : null;
-  const r = { code: str(a.code, 'Code', { req: true, max: 12 }).toUpperCase(), name: str(a.name, 'Name', { req: true, max: 80 }), address: str(a.address, 'Address', { max: 300 }), active: bool(a.active, true) };
+  const v = { ...old, ...a };
+  a = v;
+  const r = { code: str(a.code, 'Code', { req: true, max: 12 }).toUpperCase(), name: str(a.name, 'Name', { req: true, max: 80 }), address: str(a.address, 'Address', { max: 300 }), city: str(a.city, 'Town or city', { max: 50 }), pin: pin(a.pin), active: bool(a.active, true) };
   if (old && !r.active) {
     need(!ctx.val('SELECT count(*) FROM stock WHERE warehouse_id = ? AND qty > 0', [old.id]), 'There is still stock there. Move it first.');
     need(ctx.val('SELECT count(*) FROM warehouses WHERE active = 1') > 1, 'Keep at least one warehouse.');

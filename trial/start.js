@@ -11,7 +11,7 @@ let SQL, raw, db, who = OWNER, dirty = false, timer = null;
 // ---- the database ----------------------------------------------------------------------------------
 function wrap(bytes) {
   raw = new SQL.Database(bytes);
-  let cache = new Map(), depth = 0;
+  let cache = new Map(), depth = 0, parts = 0;
   const pragma = () => raw.exec('PRAGMA foreign_keys = ON');
   pragma();
   const st = (q) => { let s = cache.get(q); if (!s) { s = raw.prepare(q); cache.set(q, s); } return s; }, clean = (p) => p.map((v) => (v === undefined ? null : v === true ? 1 : v === false ? 0 : v));
@@ -19,6 +19,7 @@ function wrap(bytes) {
   return {
     all: (q, p = []) => rows(q, p), get: (q, p = []) => rows(q, p)[0], run: (q, p = []) => { rows(q, p); }, exec: (q) => { raw.exec(q); },
     tx(fn) { if (depth) return fn(); raw.exec('BEGIN'); depth = 1; try { const r = fn(); raw.exec('COMMIT'); return r; } catch (e) { raw.exec('ROLLBACK'); throw e; } finally { depth = 0; } },
+    nest(fn) { const n = `part${++parts}`; raw.exec(`SAVEPOINT ${n}`); try { const r = fn(); raw.exec(`RELEASE ${n}`); return r; } catch (e) { raw.exec(`ROLLBACK TO ${n}`); raw.exec(`RELEASE ${n}`); throw e; } },
     bytes() { cache.forEach((s) => s.free()); cache = new Map(); const b = raw.export(); pragma(); return b; }, // saving closes every statement and forgets the pragma
   };
 }

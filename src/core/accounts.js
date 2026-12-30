@@ -11,6 +11,7 @@ view('accounts.list', ['accounts:1', 'reports:1'], (ctx, a) => {
 });
 op('accounts.save', 'accounts:3', (ctx, a) => {
   const old = a.id ? ctx.row('accounts', id(a.id, 'Account'), 'Account') : null;
+  a = { ...old, ...a };
   const r = {
     code: str(a.code, 'Account code', { req: true, max: 12 }), name: str(a.name, 'Account name', { req: true, max: 100 }), note: str(a.note, 'Note', { max: 300 }),
     grp: str(a.grp, 'Group', { req: true, max: 60 }), type: oneOf(a.type, 'Type', ['asset', 'liability', 'equity', 'income', 'expense']), money: bool(a.money), active: bool(a.active, true),

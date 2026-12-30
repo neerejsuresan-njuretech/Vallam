@@ -163,7 +163,46 @@ CREATE TABLE depreciation (id INTEGER PRIMARY KEY, asset_id INTEGER NOT NULL REF
 CREATE TABLE budgets (account_id INTEGER NOT NULL REFERENCES accounts(id), month TEXT NOT NULL, amount INTEGER NOT NULL, PRIMARY KEY (account_id, month)) WITHOUT ROWID;
 `;
 
-export const MIGRATIONS = [V1];
+const V2 = `
+ALTER TABLE parties ADD COLUMN city TEXT NOT NULL DEFAULT '';
+ALTER TABLE parties ADD COLUMN pin TEXT NOT NULL DEFAULT '';
+ALTER TABLE parties ADD COLUMN gst_kind TEXT NOT NULL DEFAULT '';
+ALTER TABLE parties ADD COLUMN country TEXT NOT NULL DEFAULT '';
+ALTER TABLE parties ADD COLUMN ship_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE parties ADD COLUMN ship_city TEXT NOT NULL DEFAULT '';
+ALTER TABLE parties ADD COLUMN ship_pin TEXT NOT NULL DEFAULT '';
+ALTER TABLE parties ADD COLUMN ship_state TEXT NOT NULL DEFAULT '';
+ALTER TABLE warehouses ADD COLUMN city TEXT NOT NULL DEFAULT '';
+ALTER TABLE warehouses ADD COLUMN pin TEXT NOT NULL DEFAULT '';
+ALTER TABLE docs ADD COLUMN lut INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE docs ADD COLUMN transport TEXT NOT NULL DEFAULT '';
+ALTER TABLE docs ADD COLUMN export TEXT NOT NULL DEFAULT '';
+ALTER TABLE docs ADD COLUMN emailed_at TEXT;
+ALTER TABLE payslips ADD COLUMN tax_own INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE employees ADD COLUMN pan TEXT NOT NULL DEFAULT '';
+ALTER TABLE employees ADD COLUMN uan TEXT NOT NULL DEFAULT '';
+ALTER TABLE employees ADD COLUMN esic TEXT NOT NULL DEFAULT '';
+ALTER TABLE employees ADD COLUMN tax_auto INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE einvoices (doc_id INTEGER PRIMARY KEY REFERENCES docs(id), status TEXT NOT NULL CHECK (status IN ('sent','done','cancelled')), irn TEXT NOT NULL DEFAULT '', ack_no TEXT NOT NULL DEFAULT '',
+  ack_at TEXT NOT NULL DEFAULT '', qr TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, by TEXT NOT NULL, cancelled_at TEXT, cancel_reason TEXT NOT NULL DEFAULT '');
+CREATE UNIQUE INDEX einvoices_irn ON einvoices(irn) WHERE irn <> '';
+CREATE TABLE ewaybills (id INTEGER PRIMARY KEY, doc_id INTEGER NOT NULL REFERENCES docs(id), no TEXT NOT NULL UNIQUE, date TEXT NOT NULL, valid_to TEXT, vehicle TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','cancelled')),
+  at TEXT NOT NULL, by TEXT NOT NULL, cancelled_at TEXT);
+CREATE UNIQUE INDEX ewaybills_doc ON ewaybills(doc_id) WHERE status = 'active';
+CREATE TABLE gst_returns (kind TEXT NOT NULL CHECK (kind IN ('gstr1','gstr3b')), period TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', extra TEXT NOT NULL DEFAULT '{}', filed TEXT, arn TEXT NOT NULL DEFAULT '', filed_on TEXT, by TEXT NOT NULL DEFAULT '', PRIMARY KEY (kind, period)) WITHOUT ROWID;
+CREATE TABLE gstr2b (id INTEGER PRIMARY KEY, period TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('inv','cn','dn')), ctin TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', no TEXT NOT NULL, date TEXT, value INTEGER NOT NULL DEFAULT 0, taxable INTEGER NOT NULL DEFAULT 0,
+  igst INTEGER NOT NULL DEFAULT 0, cgst INTEGER NOT NULL DEFAULT 0, sgst INTEGER NOT NULL DEFAULT 0, itc INTEGER NOT NULL DEFAULT 1, rcm INTEGER NOT NULL DEFAULT 0, doc_id INTEGER REFERENCES docs(id), own INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '', UNIQUE (period, kind, ctin, no));
+CREATE TABLE tax_plans (employee_id INTEGER NOT NULL REFERENCES employees(id), fy TEXT NOT NULL, regime TEXT NOT NULL DEFAULT 'new' CHECK (regime IN ('new','old')), data TEXT NOT NULL DEFAULT '{}', checked INTEGER NOT NULL DEFAULT 0, by TEXT NOT NULL DEFAULT '', at TEXT NOT NULL DEFAULT '', PRIMARY KEY (employee_id, fy)) WITHOUT ROWID;
+CREATE TABLE emails (id INTEGER PRIMARY KEY, at TEXT NOT NULL, by TEXT NOT NULL, kind TEXT NOT NULL, to_addr TEXT NOT NULL, cc TEXT NOT NULL DEFAULT '', subject TEXT NOT NULL, body TEXT NOT NULL, attach TEXT NOT NULL DEFAULT '[]', entity TEXT NOT NULL DEFAULT '', entity_id INTEGER, party_id INTEGER,
+  step INTEGER, status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','sending','sent','failed','held')), tries INTEGER NOT NULL DEFAULT 0, next_at TEXT, error TEXT NOT NULL DEFAULT '', sent_at TEXT);
+CREATE INDEX emails_due ON emails(status, next_at);
+CREATE INDEX emails_entity ON emails(entity, entity_id);
+CREATE TABLE email_words (kind TEXT PRIMARY KEY, subject TEXT NOT NULL, body TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE private (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
+`;
+
+export const MIGRATIONS = [V1, V2];
 
 export function migrate(db) {
   db.exec('CREATE TABLE IF NOT EXISTS schema_version (v INTEGER NOT NULL)');
@@ -177,7 +216,7 @@ export function migrate(db) {
   }
 }
 
-/** Every table that a backup carries, parents before children. */
+/** Every table that a backup carries, parents before children. The table called private (the mail password, locked with a key kept elsewhere) is left out on purpose. */
 export const TABLES = ['settings', 'series', 'counters', 'roles', 'members', 'accounts', 'departments', 'employees', 'parties', 'categories', 'items', 'warehouses', 'projects',
   'journals', 'journal_lines', 'stock', 'stock_moves', 'docs', 'doc_lines', 'payments', 'matches', 'stock_docs', 'stock_doc_lines', 'boms', 'bom_lines', 'work_orders', 'wo_lines',
-  'leave_types', 'leaves', 'attendance', 'holidays', 'payruns', 'payslips', 'claims', 'claim_lines', 'tasks', 'timesheets', 'leads', 'activities', 'assets', 'depreciation', 'budgets', 'audit'];
+  'leave_types', 'leaves', 'attendance', 'holidays', 'payruns', 'payslips', 'claims', 'claim_lines', 'tasks', 'timesheets', 'leads', 'activities', 'assets', 'depreciation', 'budgets', 'einvoices', 'ewaybills', 'gst_returns', 'gstr2b', 'tax_plans', 'emails', 'email_words', 'audit'];

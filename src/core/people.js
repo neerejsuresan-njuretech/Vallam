@@ -2,7 +2,8 @@
 import { op, view } from './engine.js';
 import { post, reverse, account } from './post.js';
 import { moneyAccount } from './accounts.js';
-import { fail, need, dayText, str, int, id, optId, bool, date, email, money, month, oneOf, sum, mulDiv, monthDays, monthText, monthStart, monthEnd, addDays, daysBetween, weekday, rupees, fyStart } from './util.js';
+import { fail, need, dayText, str, int, id, optId, bool, date, email, money, month, oneOf, sum, mulDiv, monthDays, monthText, monthStart, monthEnd, addDays, daysBetween, weekday, rupees, fyStart, pan } from './util.js';
+import { monthTax } from './tax.js';
 
 const mine = (ctx) => ctx.val('SELECT id FROM employees WHERE user_id = ?', [ctx.user?.id ?? -1]);
 /** The employee a request is about: anyone for HR, otherwise only the person asking. */
@@ -12,16 +13,16 @@ function whose(ctx, wanted, level, module = 'staff') {
   return ctx.row('employees', n || own || fail('Your sign-in isn’t linked to a staff record yet. Ask HR to link it.', 409), 'Staff member');
 }
 
-const PAY = ['basic', 'hra', 'allowance', 'pf', 'esi', 'pt', 'tds', 'hour_cost'];
+const PAY = ['basic', 'hra', 'allowance', 'pf', 'esi', 'pt', 'tds', 'tax_auto', 'hour_cost'], IDS = ['pan', 'uan', 'esic'];
 view('staff.list', 'staff:1', (ctx, a) => {
   const rows = ctx.all(`SELECT e.*, d.name AS department, m.name AS manager FROM employees e LEFT JOIN departments d ON d.id = e.department_id LEFT JOIN employees m ON m.id = e.manager_id
     WHERE (? = 1 OR e.active = 1) AND (e.name LIKE ? OR e.code LIKE ? OR e.designation LIKE ?) ORDER BY e.name COLLATE NOCASE`, [bool(a.inactive), ...Array(3).fill(`%${str(a.q, 'Search')}%`)]);
-  if (!ctx.can('payroll', 1)) for (const r of rows) for (const k of PAY) delete r[k];
+  if (!ctx.can('payroll', 1)) for (const r of rows) for (const k of [...PAY, ...IDS]) delete r[k];
   return rows;
 });
 view('staff.get', ['staff:1', 'self:1'], (ctx, a) => {
   const e = whose(ctx, a.id, 1), own = e.user_id === ctx.user?.id;
-  if (!ctx.can('payroll', 1) && !own) for (const k of PAY) delete e[k];
+  if (!ctx.can('payroll', 1) && !own) for (const k of [...PAY, ...IDS]) delete e[k];
   return { ...e, department: ctx.val('SELECT name FROM departments WHERE id = ?', [e.department_id]), manager: ctx.val('SELECT name FROM employees WHERE id = ?', [e.manager_id]), balances: leaveBalances(ctx, e.id, ctx.today),
     leaves: ctx.all('SELECT l.*, t.name AS type FROM leaves l JOIN leave_types t ON t.id = l.type_id WHERE l.employee_id = ? ORDER BY l.from_date DESC LIMIT 30', [e.id]),
     payslips: own || ctx.can('payroll', 1) ? ctx.all("SELECT s.id, r.month, s.gross, s.net, r.status FROM payslips s JOIN payruns r ON r.id = s.payrun_id WHERE s.employee_id = ? AND r.status IN ('approved', 'paid') ORDER BY r.month DESC LIMIT 24", [e.id]) : [] };
@@ -30,6 +31,7 @@ op('staff.save', 'staff:2', (ctx, a) => {
   const old = a.id ? ctx.row('employees', id(a.id, 'Staff member'), 'Staff member') : null, v = { ...old, ...a };
   const r = { name: str(v.name, 'Name', { req: true, max: 120 }), email: email(v.email), phone: str(v.phone, 'Phone', { max: 40 }), department_id: optId(v.department_id, 'Department'), designation: str(v.designation, 'Job title', { max: 80 }), manager_id: optId(v.manager_id, 'Manager'),
     joined: date(v.joined, 'Joining date', { def: ctx.today }), left_on: date(v.left_on, 'Leaving date', { req: false }), active: bool(v.active, true), user_id: optId(v.user_id, 'Sign-in') };
+  if (IDS.some((k) => a[k] !== undefined && a[k] !== (old?.[k] ?? ''))) { ctx.must('payroll', 2); r.pan = pan(v.pan); r.uan = str(v.uan, 'UAN', { max: 12 }).replace(/\s/g, ''); r.esic = str(v.esic, 'ESI number', { max: 17 }); if (r.uan && !/^\d{12}$/.test(r.uan)) fail('A UAN has 12 digits.'); }
   if (r.left_on) need(r.left_on >= r.joined, 'The leaving date can’t be before the joining date.');
   if (old && r.manager_id === old.id) fail('Someone can’t be their own manager.');
   if (r.user_id) need(ctx.get('SELECT 1 FROM members WHERE user_id = ?', [r.user_id]), 'That sign-in isn’t part of this company.');
@@ -37,7 +39,7 @@ op('staff.save', 'staff:2', (ctx, a) => {
   if (touches) {
     ctx.must('payroll', 2);
     if (old && old.user_id === ctx.user?.id && ctx.member?.role_id !== 1) fail('Someone else has to change your own pay.', 403);
-    Object.assign(r, { basic: money(v.basic, 'Basic pay', { def: 0 }), hra: money(v.hra, 'House rent allowance', { def: 0 }), allowance: money(v.allowance, 'Other allowances', { def: 0 }), pf: bool(v.pf), esi: bool(v.esi), pt: money(v.pt, 'Professional tax', { def: 0 }), tds: money(v.tds, 'Income tax', { def: 0 }), hour_cost: money(v.hour_cost, 'Cost of an hour', { def: 0 }) });
+    Object.assign(r, { basic: money(v.basic, 'Basic pay', { def: 0 }), hra: money(v.hra, 'House rent allowance', { def: 0 }), allowance: money(v.allowance, 'Other allowances', { def: 0 }), pf: bool(v.pf), esi: bool(v.esi), pt: money(v.pt, 'Professional tax', { def: 0 }), tds: money(v.tds, 'Income tax', { def: 0 }), tax_auto: bool(v.tax_auto), hour_cost: money(v.hour_cost, 'Cost of an hour', { def: 0 }) });
   }
   if (old) ctx.update('employees', old.id, r);
   const n = old?.id || ctx.insert('employees', { code: str(a.code, 'Staff code', { max: 20 }) || ctx.number('employee', ctx.today), ...r, created_at: ctx.now });
@@ -158,8 +160,11 @@ function slip(ctx, e, m, extra) {
   const gone = 2 * ((e.joined > start ? daysBetween(start, e.joined) : 0) + (e.left_on && e.left_on < end ? daysBetween(e.left_on, end) : 0));
   const lop = Math.min(days * 2 - gone, extra?.lop ?? lostDays(ctx, e, m));
   const p = payFor(ctx.cfg, e, { days, lop, gone, bonus: extra?.bonus || 0, other: extra?.other || 0 });
+  // Income tax: a figure typed on the slip, or the one worked out from the year, or the fixed amount on the staff record.
+  const own = extra?.tds !== undefined && extra.tds !== null;
+  if (p.gross && (own || e.tax_auto)) { const t = own ? extra.tds : Math.min(monthTax(ctx, e, m, { ...p, tds: 0 }), Math.max(0, p.net + p.tds)); p.net += p.tds - t; p.tds = t; }
   need(p.net >= 0, `${e.name}’s deductions are more than the pay for ${monthText(m)}.`);
-  return { days, lop, ...p, note: extra?.note || '' };
+  return { days, lop, ...p, tax_own: own, note: extra?.note || '' };
 }
 op('payroll.start', 'payroll:2', (ctx, a) => {
   const m = month(a.month, 'Month');
@@ -176,7 +181,7 @@ op('payroll.start', 'payroll:2', (ctx, a) => {
 op('payroll.edit', 'payroll:2', (ctx, a) => {
   const s = ctx.row('payslips', id(a.id, 'Payslip'), 'Payslip'), r = ctx.row('payruns', s.payrun_id, 'Pay run'), e = ctx.row('employees', s.employee_id, 'Staff member');
   need(r.status === 'draft', 'This pay run is already approved.');
-  const x = slip(ctx, e, r.month, { lop: int(a.lop, 'Days lost', { min: 0, max: 62, def: s.lop }), bonus: money(a.bonus, 'Bonus', { def: s.bonus }), other: money(a.other, 'Other deduction', { def: s.other }), note: str(a.note ?? s.note, 'Note', { max: 200 }) });
+  const x = slip(ctx, e, r.month, { lop: int(a.lop, 'Days lost', { min: 0, max: 62, def: s.lop }), bonus: money(a.bonus, 'Bonus', { def: s.bonus }), other: money(a.other, 'Other deduction', { def: s.other }), note: str(a.note ?? s.note, 'Note', { max: 200 }), tds: a.tds === null || a.tds === '' ? null : a.tds !== undefined && +a.tds !== s.tds ? money(a.tds, 'Income tax') : s.tax_own ? s.tds : null });
   ctx.update('payslips', s.id, x);
   total(ctx, r.id);
   ctx.log('payroll.edit', 'payrun', r.id, `${e.name}’s pay for ${monthText(r.month)} changed to ${rupees(x.net)}`);
@@ -213,7 +218,7 @@ view('payroll.get', 'payroll:1', (ctx, a) => {
 view('payroll.slip', ['payroll:1', 'self:1'], (ctx, a) => {
   const s = ctx.row('payslips', id(a.id, 'Payslip'), 'Payslip'), r = ctx.row('payruns', s.payrun_id, 'Pay run');
   if (s.employee_id !== mine(ctx)) ctx.must('payroll', 1); else if (!ctx.can('payroll', 1)) need(['approved', 'paid'].includes(r.status), 'That payslip isn’t ready yet.', 403);
-  return { ...s, month: r.month, status: r.status, paid_on: r.paid_on, employee: ctx.get('SELECT e.code, e.name, e.designation, e.joined, d.name AS department FROM employees e LEFT JOIN departments d ON d.id = e.department_id WHERE e.id = ?', [s.employee_id]) };
+  return { ...s, month: r.month, status: r.status, paid_on: r.paid_on, employee: ctx.get('SELECT e.code, e.name, e.designation, e.joined, e.pan, e.uan, e.email, d.name AS department FROM employees e LEFT JOIN departments d ON d.id = e.department_id WHERE e.id = ?', [s.employee_id]) };
 });
 
 // ---- expense claims ---------------------------------------------------------------------------

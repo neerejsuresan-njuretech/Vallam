@@ -1,7 +1,7 @@
 // Customers and suppliers (one list, since many businesses are both), and items.
 import { op, view } from './engine.js';
 import { account } from './post.js';
-import { fail, need, str, int, id, optId, bool, email, gstin, money, STATES, oneOf, date } from './util.js';
+import { fail, need, str, int, id, optId, bool, email, gstin, pin, money, STATES, oneOf, date, mulDiv, rupees } from './util.js';
 
 const balances = (ctx, ids) => {
   const ar = account(ctx, 'ar'), ap = account(ctx, 'ap'), m = new Map();
@@ -34,12 +34,17 @@ export function saveParty(ctx, a) {
   const old = a.id ? ctx.row('parties', id(a.id, 'Party'), 'Customer or supplier') : null, v = { ...old, ...a };
   const r = {
     name: str(v.name, 'Name', { req: true, max: 160 }), is_customer: bool(v.is_customer), is_supplier: bool(v.is_supplier), gstin: gstin(v.gstin), state: str(v.state, 'State', { max: 2 }),
-    address: str(v.address, 'Address', { max: 500 }), ship_address: str(v.ship_address, 'Delivery address', { max: 500 }), contact: str(v.contact, 'Contact person', { max: 100 }), phone: str(v.phone, 'Phone', { max: 40 }),
+    address: str(v.address, 'Address', { max: 500 }), ship_address: str(v.ship_address, 'Delivery address', { max: 500 }), city: str(v.city, 'Town or city', { max: 50 }), pin: pin(v.pin), gst_kind: oneOf(v.gst_kind, 'Kind for GST', ['', 'sez', 'overseas', 'deemed'], ''), country: str(v.country, 'Country', { max: 2 }).toUpperCase(), ship_name: str(v.ship_name, 'Delivery name', { max: 100 }), ship_city: str(v.ship_city, 'Delivery town', { max: 50 }), ship_pin: pin(v.ship_pin, 'Delivery PIN code'), ship_state: str(v.ship_state, 'Delivery state', { max: 2 }),
+    contact: str(v.contact, 'Contact person', { max: 100 }), phone: str(v.phone, 'Phone', { max: 40 }),
     email: email(v.email), terms_days: int(v.terms_days, 'Days to pay', { min: 0, max: 365, def: 0 }), credit_limit: money(v.credit_limit, 'Credit limit', { def: 0 }), notes: str(v.notes, 'Notes', { max: 1000 }), active: bool(v.active, true),
   };
   need(r.is_customer || r.is_supplier, 'Tick customer, supplier or both.');
   if (r.gstin) { if (r.state && r.state !== r.gstin.slice(0, 2)) fail(`The GSTIN belongs to ${STATES[r.gstin.slice(0, 2)]}, but the state is ${STATES[r.state]}.`); r.state = r.gstin.slice(0, 2); }
+  if (r.gst_kind === 'overseas') { need(!r.gstin, 'A customer outside India has no GSTIN.'); r.state = '96'; if (!/^([A-Z]{2})?$/.test(r.country) || r.country === 'IN') fail('Write the country as two letters, like AE or US.'); }
+  else if (r.state === '96' && !old) r.gst_kind = 'overseas';
+  if (r.gst_kind === 'sez' || r.gst_kind === 'deemed') need(r.gstin, 'This kind of customer needs a GSTIN.');
   if (r.state && !STATES[r.state]) fail('Choose a state from the list.');
+  if (r.ship_state && !STATES[r.ship_state]) fail('Choose the delivery state from the list.');
   const twin = r.gstin && ctx.get('SELECT name FROM parties WHERE gstin = ? AND id <> ?', [r.gstin, old?.id || 0]);
   if (twin) fail(`${twin.name} already has that GSTIN.`, 409);
   if (old) {
@@ -54,6 +59,15 @@ export function saveParty(ctx, a) {
   return { id: n };
 }
 op('parties.save', ['sales:2', 'purchases:2', 'accounts:2', 'crm:2'], saveParty);
+/** Something entered by mistake can go, as long as nothing refers to it. */
+function remove(ctx, table, n, what, own = []) {
+  const r = ctx.row(table, id(n, what), what);
+  for (const t of own) ctx.run(`DELETE FROM ${t} WHERE ${t === 'activities' ? { parties: 'party_id', leads: 'lead_id' }[table] : table.slice(0, -1) + '_id'} = ?`, [r.id]);
+  try { ctx.run(`DELETE FROM ${table} WHERE id = ?`, [r.id]); } catch (e) { if (/FOREIGN KEY/i.test(String(e?.message))) fail(`${r.name || r.title} is used elsewhere, so it can’t be deleted. Make it inactive instead.`, 409); throw e; }
+  ctx.log(`${table}.delete`, what.toLowerCase(), r.id, `${r.name || r.title} deleted`);
+}
+op('parties.delete', ['sales:3', 'purchases:3', 'accounts:3'], (ctx, a) => { need(ctx.val('SELECT code FROM parties WHERE id = ?', [a.id]) !== 'WALKIN', 'The walk-in customer has to stay.'); remove(ctx, 'parties', a.id, 'Party', ['activities']); });
+op('leads.delete', 'crm:3', (ctx, a) => { if (ctx.val('SELECT count(*) FROM docs WHERE lead_id = ?', [a.id])) fail('This lead has a quotation, so it can’t be deleted. Mark it as lost instead.', 409); remove(ctx, 'leads', a.id, 'Lead', ['activities']); });
 
 // ---- items -------------------------------------------------------------------
 const itemSee = ['stock:1', 'sales:1', 'purchases:1', 'making:1', 'accounts:1', 'reports:1'];
@@ -101,6 +115,17 @@ export function saveItem(ctx, a) {
   return { id: n };
 }
 op('items.save', ['stock:2', 'sales:2', 'purchases:2'], saveItem);
+op('items.delete', ['stock:3', 'sales:3', 'purchases:3'], (ctx, a) => { need(!ctx.val('SELECT coalesce(sum(qty), 0) FROM stock WHERE item_id = ?', [a.id]), 'There is still stock of this item.'); ctx.run('DELETE FROM stock WHERE item_id = ? AND qty = 0 AND value = 0', [a.id]); remove(ctx, 'items', a.id, 'Item'); });
+/** Raise or lower a price by a share, or set it from the buying price. */
+op('items.reprice', ['stock:3', 'sales:3', 'purchases:3'], (ctx, a) => {
+  const i = ctx.row('items', id(a.id, 'Item'), 'Item'), field = oneOf(a.field, 'Price', ['sale_price', 'buy_price'], 'sale_price'), from = oneOf(a.from, 'Worked out from', ['same', 'buy'], 'same'), pct = int(a.pct, 'Change', { min: -9900, max: 100000 }), to = oneOf(+a.round || 1, 'Rounding', [1, 100, 500, 1000], 1);
+  const base = from === 'buy' ? i.buy_price : i[field];
+  need(base > 0, `${i.name} has no ${from === 'buy' || field === 'buy_price' ? 'buying' : 'selling'} price to start from.`);
+  const v = Math.max(1, mulDiv(mulDiv(base, 10000 + pct, 10000), 1, to) * to);
+  ctx.update('items', i.id, { [field]: v });
+  ctx.log('items.reprice', 'item', i.id, `${i.name}: ${field === 'sale_price' ? 'selling' : 'buying'} price ${rupees(i[field])} to ${rupees(v)}`);
+  return { price: v };
+});
 
 // ---- bringing lists in from a spreadsheet ---------------------------------------
 op('import.rows', ['stock:3', 'sales:3', 'purchases:3'], (ctx, a) => {
