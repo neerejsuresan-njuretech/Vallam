@@ -13,7 +13,7 @@ if (document.querySelector('.front')) {
     const n = (x) => x.toLocaleString('en-IN');
     for (const [k, p] of Object.entries(d.plans)) {
       const put = (w, t) => $(`[data-${w}="${k}"]`).forEach((e) => { e.textContent = t; });
-      put('price', `₹${n(p.price / 100)}`); put('users', p.users ? `Up to ${n(p.users)} people` : 'Any number of people'); put('invoices', p.invoices ? `${n(p.invoices)} invoices a month` : 'Any number of invoices');
+      put('price', `₹${n(p.price / 100)}`); put('users', p.users === 1 ? '1 person' : p.users ? `Up to ${n(p.users)} people` : 'Any number of people'); put('invoices', p.invoices ? `${n(p.invoices)} invoices a month` : 'Any number of invoices');
     }
     if (d.gst) $('[data-gst]').forEach((e) => { e.textContent = `Prices are for one company, before ${d.gst}% GST.`; });
   }).catch(() => {});

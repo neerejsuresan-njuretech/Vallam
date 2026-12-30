@@ -32,7 +32,7 @@ Locked out? `node src/server/node.js reset-password you@example.com` prints a li
 | | Free | Growth | Business |
 | --- | --- | --- | --- |
 | A month, for one company | ₹0 | ₹499 | ₹1,499 |
-| People | 2 | 10 | any number |
+| People | 1 | 10 | any number |
 | Invoices posted a month | 50 | any number | any number |
 
 These are the starting values in `src/core/cloud.js`. Change them in the console, not in the code. Paid time that runs out locks the company until it is renewed. An owner can still download a backup.

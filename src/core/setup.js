@@ -132,7 +132,7 @@ op('members.save', 'admin:3', (ctx, a) => {
   const role = ctx.row('roles', id(a.role_id ?? m.role_id, 'Role'), 'Role'), active = bool(a.active, !!m.active);
   if (role.id === 1 || m.role_id === 1) need(ctx.system || ctx.member.role_id === 1, 'Only an owner can change who is an owner.', 403);
   if ((role.id !== 1 || !active) && m.role_id === 1 && !ownersLeft(ctx, m.user_id)) fail('A company needs at least one owner.');
-  if (active && !m.active && ctx.plan?.users && ctx.val('SELECT count(*) FROM members WHERE active = 1') >= ctx.plan.users) fail(`The ${ctx.plan.name} plan is for ${ctx.plan.users} people. Choose a bigger plan to add more.`, 402);
+  if (active && !m.active && ctx.plan?.users && ctx.val('SELECT count(*) FROM members WHERE active = 1') >= ctx.plan.users) fail(`The ${ctx.plan.name} plan is for ${ctx.plan.users === 1 ? 'one person' : `${ctx.plan.users} people`}. Choose a bigger plan to add more.`, 402);
   ctx.run('UPDATE members SET role_id = ?, active = ? WHERE user_id = ?', [role.id, active, m.user_id]);
   ctx.log('members.save', 'member', m.user_id, `${m.name}: ${active ? role.name : 'access removed'}`, { role: role.name, active });
 });

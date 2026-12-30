@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS console_log (id INTEGER PRIMARY KEY, at INTEGER NOT N
 const DAY = 864e5, HOUR = 36e5;
 /** Prices are paise a month for one company. 0 people or invoices means no limit. The console can change all of these. */
 export const START = {
-  plans: { free: { name: 'Free', price: 0, users: 2, invoices: 50 }, growth: { name: 'Growth', price: 49900, users: 10, invoices: 0 }, business: { name: 'Business', price: 149900, users: 0, invoices: 0 } },
+  plans: { free: { name: 'Free', price: 0, users: 1, invoices: 50 }, growth: { name: 'Growth', price: 49900, users: 10, invoices: 0 }, business: { name: 'Business', price: 149900, users: 0, invoices: 0 } },
   gst: 0, page: 'https://pages.razorpay.com/vallam', signup: true,
 };
 const PAID = ['growth', 'business'], TERMS = [1, 3, 6, 12], UNPAID_MOST = 3;
@@ -150,7 +150,7 @@ export class Cloud extends Directory {
     if (!plan.users) return;
     const people = (await this.company(company, 'run', { user: { system: true, name: 'Vallam' }, op: 'members.list' })).filter((m) => m.active && m.email !== except).length;
     const asked = waiting ? this.db.get("SELECT count(*) AS n FROM invites WHERE kind = 'join' AND company_id = ? AND expires > ? AND email <> ?", [company, this.now(), except]).n : 0;
-    if (people + asked >= plan.users) throw new AppError(`The ${plan.name} plan is for ${plan.users} people${asked ? `, and ${asked === 1 ? 'one invitation is' : `${asked} invitations are`} still waiting` : ''}. Choose a bigger plan to add more.`, 402);
+    if (people + asked >= plan.users) throw new AppError(`The ${plan.name} plan is for ${plan.users === 1 ? 'one person' : `${plan.users} people`}${asked ? `, and ${asked === 1 ? 'one invitation is' : `${asked} invitations are`} still waiting` : ''}. Choose a bigger plan to add more.`, 402);
   }
   async createCompany(user, v = {}) {
     need(!v.demo, 'The sample company opens at /try, without an account.');

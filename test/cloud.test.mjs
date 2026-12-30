@@ -42,7 +42,8 @@ test('anyone can sign up, confirms their email, and starts on Free', async () =>
   for (const m of ['consoleHome', 'consoleList', 'consolePlan', 'consoleReset', 'consoleHook', 'consoleSettings', 'consoleMatch', 'consolePause', 'consoleCompany']) assert.equal((await asha.auth(m, { id: cid, plan: 'business' })).status, 404, m);
   assert.equal((await asha.auth('razorpay', {})).status, 404); assert.equal((await asha.auth('daily', {})).status, 404); assert.equal((await op.op(cid, 'session')).status, 403, 'the console doesn’t open anybody’s books');
 });
-test('Free is for two people, counting invitations', async () => {
+test('Free is for one person, and a plan’s places count invitations', async () => {
+  const no = await asha.auth('invite', { company: cid, email: 'biju@example.com', role_id: 3 }); assert.equal(no.status, 402); assert.match(no.body.error, /for one person\./); ok(await op.auth('consoleSettings', { plans: { free: { users: 2 } } }));
   ok(await asha.auth('invite', { company: cid, email: 'biju@example.com', role_id: 3 })); assert.equal((await asha.auth('invite', { company: cid, email: 'c@example.com', role_id: 3 })).status, 402);
   const i = ok(await asha.auth('invite', { company: cid, email: 'biju@example.com', role_id: 3 })), b = person(); ok(await b.auth('register', { invite: i.token, name: 'Biju', password: pass }));
   assert.equal((await b.auth('billing', { company: cid })).status, 403); assert.equal((await b.auth('closeCompany', { company: cid, password: pass, name: 'One' })).status, 403);
@@ -51,7 +52,7 @@ test('Free is for two people, counting invitations', async () => {
   assert.equal((await asha.op(cid, 'members.save', { id, active: true })).status, 402);
 });
 test('Free stops at its invoices for the month, many at once included', async () => {
-  dir.db.run("INSERT INTO cloud (key, value) VALUES ('plans', ?)", [JSON.stringify({ free: { invoices: 3 } })]);
+  ok(await op.auth('consoleSettings', { plans: { free: { invoices: 3 } } }));
   const c = ok(await asha.op(cid, 'parties.save', { name: 'Buyer', is_customer: 1, state: '32' })).id, i = ok(await asha.op(cid, 'items.save', { name: 'Fit', kind: 'service', hsn: '9987', gst: 1800, sale_price: 100 })).id, ids = [];
   for (let k = 0; k < 5; k++) ids.push(ok(await asha.op(cid, 'sales.save', { type: 'inv', party_id: c, date: new Date().toISOString().slice(0, 10), lines: [{ item_id: i, qty: 1000, rate: 1000 }] })).id);
   assert.deepEqual(ok(await asha.op(cid, 'bulk.run', { op: 'sales.post', rows: ids.map((id) => ({ id })) })).results.map((r) => !!r.error), [false, false, false, true, true]);
