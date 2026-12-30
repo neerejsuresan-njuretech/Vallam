@@ -36,7 +36,7 @@ test('anyone can sign up, confirms their email, and starts on Free', async () =>
   asha = person(); ok(await asha.auth('register', { email: 'asha@example.com', name: 'Asha', password: pass }));
   assert.equal((await asha.auth('createCompany', { company: { name: 'One' } })).status, 403);
   ok(await asha.auth('confirmSend')); assert.equal(letters.at(-1).to, 'asha@example.com'); assert.equal((await asha.auth('confirm', { code: 'x' })).status, 400); ok(await asha.auth('confirm', { code: /\d{6}/.exec(letters.at(-1).body)[0] }));
-  cid = ok(await asha.auth('createCompany', { company: { name: 'One' } })).id;
+  assert.equal((await asha.auth('createCompany', { company: { name: 'One', upi_id: 'no bank' } })).status, 400); cid = ok(await asha.auth('createCompany', { company: { name: 'One', upi_id: 'asha.shop@examplebank' } })).id; assert.equal(ok(await asha.op(cid, 'session')).cfg.upi_id, 'asha.shop@examplebank');
   assert.equal(ok(await asha.op(cid, 'session')).plan.key, 'free'); assert.equal((await asha.auth('createCompany', { demo: true, company: { name: 'x' } })).status, 400);
   for (const m of ['consoleHome', 'consoleList', 'consolePlan', 'consoleReset', 'consoleSettings', 'consoleMatch', 'consolePause', 'consoleCompany']) assert.equal((await asha.auth(m, { id: cid, plan: 'business' })).status, 404, m);
   assert.equal((await asha.auth('razorpay', {})).status, 404); assert.equal((await asha.auth('daily', {})).status, 404); assert.equal((await person().auth('told', { event: 'payment.captured' })).status, 401); assert.equal((await asha.auth('told', { event: 'payment.captured' })).status, 404); assert.equal((await op.op(cid, 'session')).status, 403, 'the console doesn’t open anybody’s books');
