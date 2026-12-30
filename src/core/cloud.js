@@ -34,20 +34,20 @@ const dateText = (t) => new Date(t).toLocaleDateString('en-IN', { day: 'numeric'
 export class Cloud extends Directory {
   /**
    * operator: the email of whoever runs the service. Only the holder of the set-up code can open that account.
-   * razorpay: the secret Razorpay signs its messages with. post(to, subject, body): sends an email, or missing when none is set up.
+   * razorpay: the secret Razorpay signs its messages with. passed: another of the group's Workers checks them and passes them on, so no secret is needed here. post(to, subject, body): sends an email, or missing when none is set up.
    * later(promise): keeps work going after the answer has been sent.
    */
-  constructor(db, { operator, razorpay = '', post = null, later = (p) => p, site = '', ...rest }) {
+  constructor(db, { operator, razorpay = '', passed = false, post = null, later = (p) => p, site = '', ...rest }) {
     super(db, { ...rest, signup: 'open' });
     db.exec(SCHEMA);
-    Object.assign(this, { operator: String(operator).trim().toLowerCase(), razorpaySecret: razorpay, post, later, site });
+    Object.assign(this, { operator: String(operator).trim().toLowerCase(), razorpaySecret: razorpay, passed, post, later, site });
   }
   // ---- settings -------------------------------------------------------------------------------------------
   get set() {
     const kept = Object.fromEntries(this.db.all('SELECT key, value FROM cloud').map((r) => [r.key, JSON.parse(r.value)]));
     return { ...START, ...kept, plans: Object.fromEntries(Object.entries(START.plans).map(([k, p]) => [k, { ...p, ...kept.plans?.[k] }])) };
   }
-  #canPay(s = this.set) { return !!(s.page && this.razorpaySecret); }
+  #canPay(s = this.set) { return !!(s.page && (this.razorpaySecret || this.passed)); }
   /** What anybody may know: shown on the front page. */
   plans() { const s = this.set; return { plans: s.plans, gst: s.gst, pay: this.#canPay(s), signup: s.signup }; }
   #boss() { return +(this.db.get("SELECT value FROM secrets WHERE name = 'operator'")?.value || 0); }
@@ -203,6 +203,10 @@ export class Cloud extends Directory {
     const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(this.razorpaySecret), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
     need(/^[0-9a-f]{64}$/i.test(sign || '') && await crypto.subtle.verify('HMAC', key, Uint8Array.from(sign.match(/../g), (x) => parseInt(x, 16)), new TextEncoder().encode(body)), 'Not from Razorpay.', 401);
     let e; try { e = JSON.parse(body); } catch { fail('Not readable.'); }
+    return this.told(e);
+  }
+  /** A message that has already been checked. It isn't reachable over the web. */
+  told(e) {
     const p = e?.payload?.payment?.entity;
     if (!p?.id || !/^(payment\.captured|refund\.(created|processed))$/.test(e.event)) return { ok: 'ignored' };
     const notes = Object.fromEntries(Object.entries(p.notes || {}).map(([k, v]) => [k.toLowerCase().replace(/[^a-z]/g, ''), String(v)]));
@@ -285,7 +289,7 @@ export class Cloud extends Directory {
       companies: n('SELECT count(*) AS n FROM companies'), people: n("SELECT count(*) AS n FROM users WHERE email NOT LIKE 'deleted-%'"), active: n('SELECT count(*) AS n FROM subs WHERE seen > ?', [t - 7 * DAY]), fresh: n('SELECT count(*) AS n FROM subs WHERE created > ?', [t - 30 * DAY]),
       paying: PAID.reduce((s, k) => s + (by[k] || 0), 0), monthly: PAID.reduce((s, k) => s + (by[k] || 0) * set.plans[k].price, 0), taken: n('SELECT coalesce(sum(amount - refunded), 0) AS n FROM payments WHERE at > ?', [t - 30 * DAY]),
       locked: n("SELECT count(*) AS n FROM subs WHERE plan <> 'free' AND until <= ?", [t]), check: this.db.all("SELECT id, code, amount, refunded, at FROM payments WHERE state = 'check' ORDER BY at DESC LIMIT 50"),
-      settings: { plans: set.plans, gst: set.gst, page: set.page, signup: set.signup }, ready: { mail: !!this.post, razorpay: !!this.razorpaySecret, page: !!set.page }, webhook: `${this.site}/api/razorpay`,
+      settings: { plans: set.plans, gst: set.gst, page: set.page, signup: set.signup }, ready: { mail: !!this.post, razorpay: !!(this.razorpaySecret || this.passed), page: !!set.page }, webhook: `${this.site}/api/razorpay`,
       log: this.db.all('SELECT l.at, l.what, c.name AS company FROM console_log l LEFT JOIN companies c ON c.id = l.company_id ORDER BY l.id DESC LIMIT 30'),
     };
   }

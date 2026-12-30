@@ -12,7 +12,8 @@
   // Make one: node -e "const c=require('crypto'),k=c.randomBytes(16).toString('hex');console.log(k,c.createHash('sha256').update(k).digest('hex'))"
   // Locked out later? Put a new one here and deploy again: its link lets the operator choose a new password, once.
   // Kept as Secrets in Cloudflare, never here: RAZORPAY_WEBHOOK_SECRET, SMTP_USER, SMTP_PASS.
-  "vars": { "OPERATOR": "info@njuregroup.in", "SITE": "https://vallam.njuregroup.in", "SETUP": "b3115204e97a941f7d68f98fe00bfbd26a221506ecd1c08346cd412d4966ad94" },
+  // RAZORPAY_VIA: the Worker that hears from Razorpay and passes Vallam's payments on. Without it, Vallam needs its own webhook and secret.
+  "vars": { "RAZORPAY_VIA": "kurukku", "OPERATOR": "info@njuregroup.in", "SITE": "https://vallam.njuregroup.in", "SETUP": "b3115204e97a941f7d68f98fe00bfbd26a221506ecd1c08346cd412d4966ad94" },
   // One address only, the one set up in Cloudflare under the Worker's domains.
   "workers_dev": false,
   "preview_urls": false

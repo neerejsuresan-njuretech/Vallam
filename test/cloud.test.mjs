@@ -39,7 +39,7 @@ test('anyone can sign up, confirms their email, and starts on Free', async () =>
   cid = ok(await asha.auth('createCompany', { company: { name: 'One' } })).id;
   assert.equal(ok(await asha.op(cid, 'session')).plan.key, 'free'); assert.equal((await asha.auth('createCompany', { demo: true, company: { name: 'x' } })).status, 400);
   for (const m of ['consoleHome', 'consoleList', 'consolePlan', 'consoleReset', 'consoleSettings', 'consoleMatch', 'consolePause', 'consoleCompany']) assert.equal((await asha.auth(m, { id: cid, plan: 'business' })).status, 404, m);
-  assert.equal((await asha.auth('razorpay', {})).status, 404); assert.equal((await asha.auth('daily', {})).status, 404); assert.equal((await op.op(cid, 'session')).status, 403, 'the console doesn’t open anybody’s books');
+  assert.equal((await asha.auth('razorpay', {})).status, 404); assert.equal((await asha.auth('daily', {})).status, 404); assert.equal((await person().auth('told', { event: 'payment.captured' })).status, 401); assert.equal((await asha.auth('told', { event: 'payment.captured' })).status, 404); assert.equal((await op.op(cid, 'session')).status, 403, 'the console doesn’t open anybody’s books');
 });
 test('Free is for two people, counting invitations', async () => {
   ok(await asha.auth('invite', { company: cid, email: 'biju@example.com', role_id: 3 })); assert.equal((await asha.auth('invite', { company: cid, email: 'c@example.com', role_id: 3 })).status, 402);
