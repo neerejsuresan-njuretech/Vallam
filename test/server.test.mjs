@@ -116,3 +116,16 @@ test('the same request sent twice counts once', async () => {
   assert.equal(x.body.id, y.body.id); assert.equal((await own.op(cid, 'parties.list', { q: 'Twice' })).body.length, 1);
 });
 test('data is on disk', { skip: !mine }, () => { assert.equal(readdirSync(join(data, 'companies')).filter((f) => f.endsWith('.db')).length, 4, 'a backup that failed leaves nothing behind'); assert.ok(readdirSync(join(data, 'companies')).filter((f) => f.endsWith('.db')).every((f) => statSync(join(data, 'companies', f)).size > 0)); });
+test('doing many at once, PDFs, tax files and the outbox, over the web', async () => {
+  const mk = async (o, a) => { const r = await own.op(cid, o, a); assert.equal(r.status, 200, `${o}: ${r.body.error}`); return r.body; };
+  const day = new Date().toISOString().slice(0, 10), buyer = (await mk('parties.save', { name: 'Bulk buyer', is_customer: 1, state: '32', email: 'buyer@example.com' })).id, thing = (await mk('items.save', { name: 'Bulk thing', kind: 'service', hsn: '9987', gst: 1800, sale_price: 50000 })).id, goods = (await mk('items.save', { name: 'None in stock', hsn: '9403', gst: 1800, sale_price: 50000 })).id;
+  const draft = async (item_id) => (await mk('sales.save', { type: 'inv', party_id: buyer, date: day, lines: [{ item_id, qty: 1000, rate: 50000 }] })).id, ids = [await draft(thing), await draft(goods), await draft(thing)];
+  const r = (await mk('bulk.run', { op: 'sales.post', rows: ids.map((id) => ({ id })), rid: 'many-1' })).results; assert.deepEqual(r.map((x) => !!x.error), [false, true, false]);
+  assert.equal((await mk('sales.get', { id: ids[1] })).status, 'draft'); assert.equal((await mk('books.check')).ok, true);
+  const pdf = await mk('paper.docs', { ids: [ids[0], ids[2]] }); assert.equal(Buffer.from(pdf.pdf, 'base64').subarray(0, 5).toString(), '%PDF-');
+  assert.ok((await mk('returns.get', { kind: 'gstr1', period: day.slice(0, 7) })).json); assert.equal((await own.auth('mailTest', { company: cid })).status, 409);
+  await mk('session'); assert.equal((await own.auth('mailSetup', { company: cid, host: 'mail.invalid', port: 587, user: 'a@example.com', from: 'a@example.com', name: 'One', password: 'x y z' })).status, 200);
+  const m = await mk('mail.document', { id: ids[0], to: 'buyer@example.com' }); let l; for (let i = 0; i < 80; i++) { l = (await mk('mail.list')).rows.find((x) => x.id === m.id); if (l.error) break; await new Promise((ok) => setTimeout(ok, 100)); }
+  assert.match(l.error, /can’t be found|doesn’t answer|connect|network|private/i); assert.ok(l.tries >= 1); assert.doesNotMatch(JSON.stringify(await mk('mail.setup')), /x y z/);
+  await own.auth('mailSetup', { company: cid, off: 1 });
+});

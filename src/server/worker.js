@@ -50,7 +50,9 @@ export class CompanyBooks extends DurableObject {
   /** Wakes this company up when an email is due, or tomorrow morning when reminders are on. */
   async #plan() {
     const d = run(this.db, this.#system, 'mail.due', {}), times = [d.at && Math.max(Date.now() + 500, Date.parse(d.at)), d.remind && Math.ceil((Date.now() - 4.5 * 36e5 + 1) / 864e5) * 864e5 + 4.5 * 36e5].filter(Boolean);
-    if (times.length) await this.ctx.storage.setAlarm(Math.min(...times));
+    if (!times.length) return;
+    const at = Math.min(...times), set = await this.ctx.storage.getAlarm();
+    if (set === null || at < set) await this.ctx.storage.setAlarm(at); // one that is already coming sooner stays, or busy screens would keep pushing it back
   }
   async alarm() {
     try {

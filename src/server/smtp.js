@@ -76,7 +76,7 @@ export async function emptyOutbox({ company, unseal, open, local, most = 25 }) {
     if (t.none) break;
     if (t.skipped) continue;
     let r;
-    try { await sendMail(open, t.server, t.server.pass ? await unseal(t.server.pass) : '', t.letter, { local }); r = { sent: true }; sent++; } catch (e) { r = { error: /ENOTFOUND|EAI_AGAIN/.test(e.code || '') ? `The mail server ${t.server.host} can’t be found.` : /ECONNREFUSED|ETIMEDOUT|EHOSTUNREACH/.test(e.code || '') ? `The mail server ${t.server.host} doesn’t answer.` : e.message || 'It could not be sent.', final: e.final === true }; }
+    try { await sendMail(open, t.server, t.server.pass ? await unseal(t.server.pass) : '', t.letter, { local }); r = { sent: true }; sent++; } catch (e) { r = { error: /ENOTFOUND|EAI_AGAIN/.test(e.code || '') ? `The mail server ${t.server.host} can’t be found.` : /ECONNREFUSED|ETIMEDOUT|EHOSTUNREACH/.test(e.code || '') || /cannot connect|proxy request failed|network connection lost/i.test(e.message || '') ? `The mail server ${t.server.host} doesn’t answer.` : e.message || 'It could not be sent.', final: e.final === true }; }
     await run('mail.result', { id: t.letter.id, ...r });
   }
   return sent;

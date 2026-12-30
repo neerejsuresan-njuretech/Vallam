@@ -12,5 +12,6 @@ cpSync(join(root, 'src/core'), join(out, 'src/core'), { recursive: true });
 for (const d of ['js', 'vendor']) cpSync(join(root, 'public', d), join(out, 'public', d), { recursive: true });
 // The fonts go inside the stylesheet, because a page inside Claude may only load them that way.
 writeFileSync(join(out, 'public/app.css'), readFileSync(join(root, 'public/app.css'), 'utf8').replace(/url\(fonts\/([\w-]+\.woff2)\)/g, (_, f) => `url(data:font/woff2;base64,${readFileSync(join(root, 'public/fonts', f)).toString('base64')})`));
+for (const f of ['OFL-Inter.txt', 'OFL-Anek.txt']) cpSync(join(root, 'public/fonts', f), join(out, 'public/vendor', f));
 // The licence texts travel in public/vendor.
 console.log(readdirSync(out, { recursive: true }).length, 'files in', out);

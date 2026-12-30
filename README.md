@@ -1,6 +1,6 @@
 # Vallam
 
-Business software by Njure Tech: sales, purchases, stock, manufacturing, accounts with GST, staff and payroll, projects, leads and assets, on one shared set of books. "Vallam" is a working title.
+Business software by Njure Tech: sales, purchases, stock, manufacturing, accounts with GST, staff and payroll, projects, leads and assets, on one shared set of books. Vallam (വള്ളം) is Malayalam for boat: a Kerala snake boat wins when everyone in it rows in time.
 
 It has no outside packages to install. It needs only [Node.js](https://nodejs.org) 22.13 or newer.
 
@@ -18,6 +18,7 @@ Open http://localhost:8080. The first person to sign up owns it and invites the 
 | `DATA` | Folder for the databases | `data` beside the code |
 | `SIGNUP` | `first`: only the first person can sign up. `open`: anyone can. `closed`: nobody, without an invitation. | `first` |
 | `TRUST_PROXY` | Set to `1` behind a web server that adds https | off |
+| `MAIL_ALLOW_LOCAL` | Set to `1` to let companies send email through a mail server inside your own network | off |
 
 Put it behind https before people use it over the internet. Each company is one SQLite file in the data folder. A copy of every file is made each day in `data/backups`, and the last 14 days are kept. Copy that folder somewhere else as well.
 
@@ -39,6 +40,10 @@ Locked out? `node src/server/node.js reset-password you@example.com` prints a li
 | Staff | Records, leave, attendance, payroll with PF, ESI and professional tax, payslips, expense claims |
 | Projects | Task board, hours with approval, cost and margin, invoices from hours |
 | Leads | Board, notes and next steps, turning a lead into a customer and a quotation |
+| GST | E-invoice files and the portal's answers with their QR codes, e-way bills, GSTR-1 and GSTR-3B as files for the portal, due dates, matching bills with GSTR-2B |
+| Income tax | Tax on each salary worked out from the year's pay, new and old regimes, spread over the months left; figures for Form 138 |
+| Email | Invoices, orders, receipts, statements, payslips, reminders and invitations, with PDFs, through the company's own mail account |
+| Many at once | Every list lets you tick rows and act on all of them; what can't be done is listed with the reason |
 | Assets | Register, monthly depreciation, selling and scrapping |
 | Reports | Profit and loss, balance sheet, cash flow, trial balance, ledgers, ageing, statements, sales and purchases by customer, item and month, stock value |
 | Settings | 11 roles you can change, invitations, number series, bringing lists in from CSV, backup and restore, a history that nobody can edit, and a check that adds the books up again |
@@ -47,11 +52,16 @@ Posted papers are never deleted. Cancelling one makes an opposite entry, so the 
 
 ## What is not in it
 
-- E-invoice (IRN), e-way bills, and filing GST returns. It gives the figures to file from.
-- Income tax on salaries is typed in, not worked out. PF, ESI and GST rates are settings: check them with an accountant before you rely on them.
-- Sending email or WhatsApp. Invoices are printed or saved as PDF, and invitations are links you send yourself.
+- A direct line to the government. Vallam makes the files that the GST, e-invoice and e-way bill portals take, and reads what they give back. Uploading and filing happen on the portals, signed in as the business. A direct line needs a GST Suvidha Provider's account.
+- A promise that the rates are right for you. GST, PF, ESI, professional tax and income tax rates are settings: check them, and the first files, with an accountant.
+- Form 130 and the quarterly TDS statement itself. Vallam gives the figures; the income tax department's own tools make the forms.
+- Sending WhatsApp messages by itself. The phone app can share a PDF to WhatsApp.
 - Batch, serial and expiry tracking, price lists, foreign currencies, repeating invoices, and live bank feeds.
-- Phone apps. The screens work in a phone's browser.
+
+## On a phone
+
+- **Android:** `tools/android.sh` builds `dist/vallam.apk` from `android/`. It opens a company at its own address, or the sample company with no internet. Keep the signing key: updates only install over an app signed with the same one.
+- **iPhone and any other phone:** open Vallam's address in the browser and add it to the home screen. This needs https.
 
 ## For developers
 
@@ -59,8 +69,9 @@ Posted papers are never deleted. Cancelling one makes an opposite entry, so the 
 public/          screens (plain JavaScript, no build step)
 src/core/        every rule of Vallam, the same on a computer, on Cloudflare and in the trial page
 src/server/      node.js for a computer, worker.js for Cloudflare, http.js shared by both
+android/         the Android app: one screen that shows the pages and adds files, printing and sharing
 trial/           a copy that runs wholly inside one web page (tools/trial.mjs puts it together)
-test/            npm test: 39 tests, one of them 6,000 random actions with the books checked along the way
+test/            npm test: 60 tests, among them 6,000 random actions with the books checked along the way
 test/screens/    the same work done through the real screens in a browser
 ```
 

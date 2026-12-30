@@ -9,7 +9,7 @@ const cash = (p) => rupees(p).replace('₹', '').trim(), pct = (b) => `${b / 100
 const title = (ctx, type) => ({ quote: 'Quotation', so: 'Order confirmation', dn: 'Delivery challan', inv: ctx.cfg.gst_registered ? 'Tax invoice' : 'Invoice', cn: 'Credit note', po: 'Purchase order', grn: 'Goods received', bill: 'Supplier bill', dbn: 'Debit note' })[type];
 export const fileName = (s) => String(s || 'draft').replace(/[^\w.-]+/g, '-');
 /** The address a phone's UPI apps open, with the amount filled in. */
-export const upiLink = (cfg, no, amount) => (cfg.upi_id && amount > 0 && amount <= 10000000 ? `upi://pay?pa=${encodeURIComponent(cfg.upi_id)}&pn=${encodeURIComponent((cfg.legal_name || cfg.name).slice(0, 40))}&am=${(amount / 100).toFixed(2)}&cu=INR&tn=${encodeURIComponent(no)}` : '');
+export const upiLink = (cfg, no, amount) => (cfg.upi_id && amount > 0 && amount <= 10000000 ? `upi://pay?pa=${encodeURIComponent(cfg.upi_id).replace('%40', '@')}&pn=${encodeURIComponent((cfg.legal_name || cfg.name).slice(0, 40))}&am=${(amount / 100).toFixed(2)}&cu=INR&tn=${encodeURIComponent(no)}` : '');
 
 /** Name, address and logo at the top. Returns where the page goes on. */
 function head(ctx, pdf, name, right) {

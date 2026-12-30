@@ -6,7 +6,7 @@ import { fillDemo } from '../src/core/demo.js';
 const OWNER = { id: 1, name: 'Asha Menon', email: 'asha@example.com' }, say = document.getElementById('say');
 // Who the sample staff sign in as, so each role can be looked at: name, role, and their own staff record.
 const CAST = [[2, 'Fathima Rahman', 'Sales manager'], [3, 'Sneha Thomas', 'Accountant'], [4, 'Arjun Nair', 'Production'], [5, 'Biju Paul', 'Store keeper'], [6, 'Devika Menon', 'Project manager']];
-let SQL, raw, db, who = OWNER, dirty = false, timer = null;
+let SQL, raw, db, who = OWNER, dirty = false, timer = null, older = false;
 
 // ---- the database ----------------------------------------------------------------------------------
 function wrap(bytes) {
@@ -58,7 +58,7 @@ async function start(kept) {
       return initSqlJs();
     });
     const old = await store('readonly', (s) => s.get('company')).catch(() => null);
-    if (old?.v === 1) try { db = openCompany(wrap(old.b)); run(db, OWNER, 'session', {}); } catch { db = null; }
+    if (old?.v === 1) try { const w = wrap(old.b); older = !w.get("SELECT 1 AS x FROM sqlite_master WHERE name = 'einvoices'"); db = openCompany(w); older &&= !!run(db, OWNER, 'session', {}).cfg.demo; } catch { db = null; }
     if (!db) { await new Promise((r) => setTimeout(r, 30)); fresh(); later(); }
   } catch (e) { console.error(e); say.textContent = 'This browser can’t run the trial. Try a newer browser, or a computer.'; return; }
   const ui = await import('../public/js/ui.js'), { html, useState, app, go, redraw, ask, toast, host, Menu, Icon } = ui, { openCompany: reopen } = await import('../public/js/pages/auth.js'), { phone } = await import('../public/js/phone.js');
@@ -73,6 +73,7 @@ async function start(kept) {
   globalThis.NJURE_LOCAL.tools = () => { const all = db.all('SELECT m.user_id AS id, m.name, r.name AS role FROM members m JOIN roles r ON r.id = m.role_id WHERE m.active = 1 ORDER BY m.user_id'); return html`${all.length > 1 && html`<label class="row small nowrap only-wide" style="flex-wrap:nowrap;gap:6px">View as<select aria-label="View as" style="width:auto;max-width:34vw" value=${who.id} onChange=${(e) => be(e.target.value)}>${all.map((m) => html`<option value=${m.id}>${m.role}: ${m.name}</option>`)}</select></label>`}<${Menu} icon="person" label="View as, or start again">${all.length > 1 && html`<div class="only-phone"><div class="t">View as</div>${all.map((m) => html`<button onClick=${() => be(m.id)}><${Icon} n=${m.id === who.id ? 'check' : 'self'}/>${m.role}</button>`)}<hr/></div>`}<button onClick=${() => start()}><${Icon} n="refresh"/>Bring back the sample company</button><button onClick=${() => start('empty')}><${Icon} n="building"/>Start with an empty company</button>${phone && html`<button onClick=${() => phone.home()}><${Icon} n="external"/>Open my own company</button>`}<//>`; };
   globalThis.NJURE_LOCAL.note = phone ? 'The sample company. What you do stays on this phone.' : 'A trial with a made-up company. What you do stays in this browser, so please don’t enter real business details.';
   await import('../public/js/app.js');
+  if (older && await ask({ title: 'Open the new sample company?', text: 'It now has e-invoices, e-way bills, GST returns, income tax and emails to look at. What you did in the earlier sample is cleared.', yes: 'Open the new one', no: 'Keep mine' })) { fresh(); later(); await reopen('trial'); }
   if (kept?.route) go(kept.route, { replace: true });
   globalThis.claude?.hot?.snapshot?.(() => ({ route: app.route.path }));
 }

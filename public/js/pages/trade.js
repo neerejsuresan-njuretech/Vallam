@@ -21,13 +21,13 @@ const cap = (s) => s[0].toUpperCase() + s.slice(1), an = (s) => (/^[aeiou]/.test
 
 /** What can be done to many papers of one kind. */
 function manyDocs(type) {
-  const d = DOC[type], m = d.mod, edit = can(m, 2) || (d.goods && can('stock', 2)), top = can(m, 3) || (d.goods && can('stock', 3)), pays = can('accounts', 2) || can(m, 3), is = (...st) => (r) => st.includes(r.status), step = (t, icon, to, ok, done) => edit && { t, icon, op: `${m}.step`, args: { to }, ok, done };
+  const d = DOC[type], m = d.mod, edit = can(m, 2) || (d.goods && can('stock', 2)), top = can(m, 3) || (d.goods && can('stock', 3)), pays = can('accounts', 2) || can(m, 3), is = (...st) => (r) => st.includes(r.status), step = (t, icon, to, ok, done, more = {}) => edit && { t, icon, op: `${m}.step`, args: { to }, ok, done, ...more };
   return [
     top && ['dn', 'inv', 'cn', 'grn', 'bill', 'dbn'].includes(type) && { t: 'Post', icon: 'check', op: `${m}.post`, ok: is('draft'), done: 'posted' },
-    type === 'quote' && step('Mark as sent', 'send', 'sent', is('draft'), 'marked as sent'), type === 'quote' && step('Mark as lost', 'ban', 'rejected', is('draft', 'sent', 'accepted'), 'marked as lost'),
+    type === 'quote' && step('Mark as sent', 'send', 'sent', is('draft'), 'marked as sent'), type === 'quote' && step('Mark as lost', 'ban', 'rejected', is('draft', 'sent', 'accepted'), 'marked as lost', { ask: true, text: 'They can’t be turned into orders after this.', yes: 'Mark as lost' }),
     type === 'so' && step('Confirm', 'check', 'confirmed', is('draft'), 'confirmed'), type === 'po' && step('Place', 'check', 'submit', is('draft'), 'placed, or sent for approval'),
     type === 'po' && top && { t: 'Approve', icon: 'check', op: 'purchases.step', args: { to: 'approved' }, ok: is('pending'), done: 'approved' },
-    ['so', 'po'].includes(type) && step('Close', 'lock', 'closed', is('confirmed', 'approved'), 'closed'),
+    ['so', 'po'].includes(type) && step('Close', 'lock', 'closed', is('confirmed', 'approved'), 'closed', { ask: true, text: 'What is still to come on them is dropped.', yes: 'Close them' }),
     ['inv', 'bill'].includes(type) && pays && { t: type === 'inv' ? 'Mark as received' : 'Mark as paid', icon: 'cash', op: 'payments.settle', ok: (r) => r.status === 'posted' && r.total > r.settled, done: 'settled', text: 'The whole of what is still open on each is recorded.', yes: 'Record payments', value: { date: today(), mode: 'Bank transfer', account_id: moneyAccounts().find(([, n]) => /bank/i.test(n))?.[0] || moneyAccounts()[0]?.[0] }, form: [{ k: 'date', label: 'Date', type: 'date', req: true, w: 'w12' }, { k: 'account_id', label: type === 'inv' ? 'Into' : 'From', type: 'select', options: moneyAccounts(), req: true, w: 'w12' }, { k: 'mode', label: 'How', type: 'select', options: MODES, w: 'w12' }] },
     edit && !['grn', 'bill'].includes(type) && { t: 'Email', icon: 'mail', op: 'mail.document', ok: (r) => r.no && !['draft', 'cancelled'].includes(r.status) || (r.no && ['quote', 'so', 'po'].includes(type) && r.status !== 'cancelled'), ask: true, text: 'Each goes to its own customer or supplier, with the paper attached as a PDF.', yes: 'Send emails', done: 'put in the outbox' },
     type === 'inv' && edit && { t: 'Remind', icon: 'bell', op: 'mail.document', args: { overdue: true }, ok: (r) => r.state === 'overdue', ask: true, text: 'A payment reminder goes to each customer, with the invoice attached.', yes: 'Send reminders', done: 'put in the outbox' },
@@ -156,7 +156,7 @@ export function DocView({ type, id }) {
       <${Journals} list=${x.journals}/><${History} list=${x.history}/></div></div><//>`;
 }
 /** The address a phone's UPI apps open, with the amount filled in. */
-export const upiLink = (c, no, amount) => `upi://pay?pa=${encodeURIComponent(c.upi_id)}&pn=${encodeURIComponent((c.legal_name || c.name).slice(0, 40))}&am=${(amount / 100).toFixed(2)}&cu=INR&tn=${encodeURIComponent(no)}`;
+export const upiLink = (c, no, amount) => `upi://pay?pa=${encodeURIComponent(c.upi_id).replace('%40', '@')}&pn=${encodeURIComponent((c.legal_name || c.name).slice(0, 40))}&am=${(amount / 100).toFixed(2)}&cu=INR&tn=${encodeURIComponent(no)}`;
 const TITLE = { quote: 'Quotation', so: 'Sales order', dn: 'Delivery challan', cn: 'Credit note', po: 'Purchase order', grn: 'Goods receipt', bill: 'Bill', dbn: 'Debit note' };
 /** The page a customer or supplier sees. */
 export function Paper({ x }) {
