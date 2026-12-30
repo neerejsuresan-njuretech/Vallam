@@ -1,6 +1,6 @@
 // Vallam on Cloudflare. Each company's books live in their own Durable Object with its own SQLite
 // database, and one more object holds the sign-ins. Pages are served from the public folder.
-import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
+import { DurableObject } from 'cloudflare:workers';
 import { handleApi } from './http.js';
 import { Directory } from '../core/directory.js';
 import { Cloud } from '../core/cloud.js';
@@ -70,7 +70,7 @@ export class SignIn extends DurableObject {
   #dir;
   get dir() {
     const e = this.env, base = { setup: e.SETUP, company: reach(e) };
-    return (this.#dir ??= e.OPERATOR ? new Cloud(adapt(this.ctx), { ...base, operator: e.OPERATOR, site: e.SITE, razorpay: e.RAZORPAY_WEBHOOK_SECRET, passed: !!e.RAZORPAY_VIA, post: poster(open, e), later: (p) => this.ctx.waitUntil(p) }) : new Directory(adapt(this.ctx), { ...base, signup: e.SIGNUP || 'first' }));
+    return (this.#dir ??= e.OPERATOR ? new Cloud(adapt(this.ctx), { ...base, operator: e.OPERATOR, site: e.SITE, razorpay: e.RAZORPAY_WEBHOOK_SECRET, post: poster(open, e), later: (p) => this.ctx.waitUntil(p) }) : new Directory(adapt(this.ctx), { ...base, signup: e.SIGNUP || 'first' }));
   }
   async call(method, args) {
     const r = await wrap(() => this.dir[method](...args));
@@ -83,11 +83,6 @@ export class SignIn extends DurableObject {
     try { await this.dir.daily?.(); } catch (e) { console.error('Plans:', e.message); }
     if (this.env.OPERATOR) await this.ctx.storage.setAlarm(Date.now() + 6 * 36e5);
   }
-}
-
-/** For the group's Worker that hears from Razorpay: it checks the signature, then hands Vallam's payments over here. Only a binding on the same Cloudflare account can reach this. */
-export class Payments extends WorkerEntrypoint {
-  async told(event) { return unwrap(await this.env.SIGNIN.get(this.env.SIGNIN.idFromName('main')).call('told', [event])); }
 }
 
 export default {

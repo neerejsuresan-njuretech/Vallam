@@ -6,10 +6,11 @@ import { mkdtempSync, rmSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { serve } from '../src/server/node.js';
+import { openDb } from '../src/server/node-db.js';
 import { sha } from '../src/core/directory.js';
 import * as site from '../tools/site.mjs';
 import { readFileSync } from 'node:fs';
-import { monthsOn } from '../src/core/cloud.js';
+import { Cloud, monthsOn } from '../src/core/cloud.js';
 
 const data = mkdtempSync(join(tmpdir(), 'vallam-cloud-')), code = 'c0de'.repeat(8), secret = 'whisper', letters = [], pass = 'tall green coconut', boss = 'runs@example.com', DAY = 864e5;
 const s = await serve({ data, port: 0, setup: await sha(code), cloud: { operator: boss, razorpay: secret, site: 'https://v.example', post: async (to, subject, body) => { letters.push({ to, subject, body }); } } }), base = `http://127.0.0.1:${s.port}`, dir = s.host.directory;
@@ -38,8 +39,8 @@ test('anyone can sign up, confirms their email, and starts on Free', async () =>
   ok(await asha.auth('confirmSend')); assert.equal(letters.at(-1).to, 'asha@example.com'); assert.equal((await asha.auth('confirm', { code: 'x' })).status, 400); ok(await asha.auth('confirm', { code: /\d{6}/.exec(letters.at(-1).body)[0] }));
   assert.equal((await asha.auth('createCompany', { company: { name: 'One', upi_id: 'no bank' } })).status, 400); cid = ok(await asha.auth('createCompany', { company: { name: 'One', upi_id: 'asha.shop@examplebank' } })).id; assert.equal(ok(await asha.op(cid, 'session')).cfg.upi_id, 'asha.shop@examplebank');
   assert.equal(ok(await asha.op(cid, 'session')).plan.key, 'free'); assert.equal((await asha.auth('createCompany', { demo: true, company: { name: 'x' } })).status, 400);
-  for (const m of ['consoleHome', 'consoleList', 'consolePlan', 'consoleReset', 'consoleSettings', 'consoleMatch', 'consolePause', 'consoleCompany']) assert.equal((await asha.auth(m, { id: cid, plan: 'business' })).status, 404, m);
-  assert.equal((await asha.auth('razorpay', {})).status, 404); assert.equal((await asha.auth('daily', {})).status, 404); assert.equal((await person().auth('told', { event: 'payment.captured' })).status, 401); assert.equal((await asha.auth('told', { event: 'payment.captured' })).status, 404); assert.equal((await op.op(cid, 'session')).status, 403, 'the console doesn’t open anybody’s books');
+  for (const m of ['consoleHome', 'consoleList', 'consolePlan', 'consoleReset', 'consoleHook', 'consoleSettings', 'consoleMatch', 'consolePause', 'consoleCompany']) assert.equal((await asha.auth(m, { id: cid, plan: 'business' })).status, 404, m);
+  assert.equal((await asha.auth('razorpay', {})).status, 404); assert.equal((await asha.auth('daily', {})).status, 404); assert.equal((await op.op(cid, 'session')).status, 403, 'the console doesn’t open anybody’s books');
 });
 test('Free is for two people, counting invitations', async () => {
   ok(await asha.auth('invite', { company: cid, email: 'biju@example.com', role_id: 3 })); assert.equal((await asha.auth('invite', { company: cid, email: 'c@example.com', role_id: 3 })).status, 402);
@@ -57,7 +58,7 @@ test('Free stops at its invoices for the month, many at once included', async ()
   assert.equal((await asha.op(cid, 'sales.post', { id: ids[3] })).status, 402); assert.equal(ok(await asha.auth('billing', { company: cid })).use.invoices, 3); assert.equal(ok(await asha.op(cid, 'books.check')).ok, true);
 });
 test('paying opens the plan once, and only when Razorpay signed it', async () => {
-  assert.equal((await asha.auth('order', { company: cid, plan: 'growth', months: 1 })).status, 409, 'no payment page yet');
+  ok(await op.auth('consoleSettings', { page: '' })); assert.equal((await asha.auth('order', { company: cid, plan: 'growth', months: 1 })).status, 409, 'no payment page');
   ok(await op.auth('consoleSettings', { page: 'https://pages.razorpay.com/vallam' })); assert.equal((await op.auth('consoleSettings', { page: 'https://evil.example/x' })).status, 400);
   const o = ok(await asha.auth('order', { company: cid, plan: 'growth', months: 3 })), u = new URL(o.url); assert.equal(u.searchParams.get('amount'), '1497'); assert.equal(u.searchParams.get('vallam_code'), o.code);
   assert.equal((await paid(o.code, 149700, { key: 'wrong' })).status, 401); assert.equal(sub().plan, 'free'); assert.equal((await paid('x', 100, { notes: { kurukku_code: 'x' } })).body.ok, 'not Vallam');
@@ -101,4 +102,10 @@ test('leaving erases what it says', async () => {
 test('the sample at /try has the same rules as Vallam', () => {
   const at = (f) => readFileSync(new URL(`../public/try/${f}`, import.meta.url), 'utf8'), why = 'run: node tools/site.mjs';
   assert.equal(at('start.js'), site.start(), why); assert.equal(at('index.html'), site.page(), why); for (const [f, t] of Object.entries(site.core())) assert.equal(at(`core/${f}`), t, `${f}: ${why}`);
+});
+test('the console can make the Razorpay secret, and nothing is on sale before that', async () => {
+  const d = new Cloud(openDb(':memory:'), { operator: boss, setup: await sha(code), site: 'https://v.example', company: async () => ({}) }), t = (await d.register({ email: boss, name: 'B', password: pass, setup: code })).token, u = await d.resolve(t);
+  assert.equal(d.plans().pay, false); await assert.rejects(d.razorpay('{}', 'a'.repeat(64)), /Not set up/); await assert.rejects(d.consoleHook(u, { password: 'no' }), /password/); await assert.rejects(d.consoleHook({ ...u, id: 99 }, { password: pass }), /Not found/);
+  const h = await d.consoleHook(u, { password: pass }), body = JSON.stringify({ event: 'x' }); assert.equal(h.url, 'https://v.example/api/razorpay'); assert.equal(d.plans().pay, true); assert.equal(d.consoleHome(u).ready.heard, 0); assert.doesNotMatch(JSON.stringify(d.consoleHome(u)), new RegExp(h.secret));
+  await d.razorpay(body, createHmac('sha256', h.secret).update(body).digest('hex')); assert.ok(d.consoleHome(u).ready.heard > 0); await assert.rejects(d.razorpay(body, createHmac('sha256', 'old').update(body).digest('hex')), /Not from/);
 });

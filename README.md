@@ -44,10 +44,11 @@ These are the starting values in `src/core/cloud.js`. Change them in the console
 
 Buyers pay on a Razorpay **payment page**. Razorpay then tells Vallam, and the plan opens by itself. No Razorpay API keys are used.
 
-1. Make a payment page with an amount field named **Amount** that the customer decides, and a required text field named **Vallam code**. Vallam fills in both. Don't rename them. Paste the page's address in the console, under Prices and settings.
-2. Nothing else. The webhook that Kurukku already has covers the whole Razorpay account. Kurukku checks each message and passes the ones with a Vallam code on to the `Payments` entrypoint in `src/server/worker.js`, over a private link inside Cloudflare (`RAZORPAY_VIA` in `wrangler.jsonc`).
+1. The payment page is `https://pages.razorpay.com/vallam`, titled "Vallam plans". It has an amount field named **Amount** that the customer decides, and a required text field named **Vallam code**. Vallam fills in both. Don't rename them.
+2. In Vallam's console, choose **Connect Razorpay**. It makes a secret and shows it once.
+3. In Razorpay, Account & Settings, Webhooks: add `https://vallam.njuregroup.in/api/razorpay` with that secret, for `payment.captured` and `refund.processed`. Paid plans go on sale as soon as the secret is made, so do this straight away.
 
-To cut Vallam loose from Kurukku, add a webhook in Razorpay to `https://vallam.njuregroup.in/api/razorpay` for `payment.captured` and `refund.processed`, and put its secret in the `vallam` Worker as a **Secret** named `RAZORPAY_WEBHOOK_SECRET`. A message that arrives both ways counts once.
+A secret named `RAZORPAY_WEBHOOK_SECRET` on the `vallam` Worker is used instead, if there is one.
 
 A refund made in Razorpay takes the matching days back. A payment with a wrong code waits in the console to be matched.
 
