@@ -218,3 +218,7 @@ export function restoreCompany(db, backup, owner, now) {
     ctx.log('company.restore', 'company', null, `Restored from a backup made ${dayText(String(backup.at).slice(0, 10))}`);
   });
 }
+
+// ---- a visit from Vallam's own support: only the service writes and reads these -----------------------------------------
+op('support.note', 'admin:3', (ctx, a) => { need(ctx.system, 'Not allowed.', 403); ctx.log('support', 'settings', null, str(a.text, 'Note', { req: true, max: 400 })); });
+view('support.done', 'admin:3', (ctx, a) => { need(ctx.system, 'Not allowed.', 403); const w = [String(a.name), String(a.from), String(a.to)], q = 'FROM audit WHERE user_name = ? AND at >= ? AND at <= ?'; return { n: ctx.val(`SELECT count(*) ${q}`, w), rows: ctx.all(`SELECT at, summary ${q} ORDER BY id LIMIT 15`, w) }; });

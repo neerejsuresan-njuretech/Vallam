@@ -107,7 +107,9 @@ export function run(db, user, name, args = {}, now) {
   if (!o) fail(`There is no action called "${name}".`, 404);
   if (!args || typeof args !== 'object' || Array.isArray(args)) fail('The request is not in the right form.');
   const ctx = new Ctx(db, user, now);
-  if (!ctx.system) {
+  if (user?.support) { // let in by the owner for a while, with an owner's rights and a name of its own in the history
+    ctx.perms = Object.fromEntries(Object.keys(MODULES).map((k) => [k, 3])); ctx.member = { role_id: 1, role: 'Owner' };
+  } else if (!ctx.system) {
     const m = db.get('SELECT m.*, r.perms, r.name AS role FROM members m JOIN roles r ON r.id = m.role_id WHERE m.user_id = ?', [user?.id ?? -1]);
     if (!m || !m.active) fail("You don't have access to this company.", 403);
     ctx.perms = JSON.parse(m.perms);

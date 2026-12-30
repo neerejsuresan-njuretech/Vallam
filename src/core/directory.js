@@ -220,7 +220,9 @@ export class Directory {
   }
 
   // ---- companies ------------------------------------------------------------------
-  #belongs(user, company) { need(this.db.get('SELECT 1 FROM links WHERE user_id = ? AND company_id = ?', [user.id, String(company)]), 'You don’t have access to that company.', 403); }
+  /** Somebody let in without being one of the company's people. Only the service has such a way in: see support in cloud.js. */
+  guest() { return null; }
+  #belongs(user, company) { need(this.db.get('SELECT 1 FROM links WHERE user_id = ? AND company_id = ?', [user.id, String(company)]) || this.guest(user, String(company)), 'You don’t have access to that company.', 403); }
   checkAccess(user, company) { if (user.kind === 'key') need(user.company_id === company, 'This key is for another company.', 403); this.#belongs(user, company); }
   async createCompany(user, { company = {}, backup, demo } = {}) {
     need((await this.me(user)).can_create, 'Only the person who set up Vallam can add companies.', 403);
@@ -326,6 +328,7 @@ export class Directory {
   }
   async createKey(user, { company, name }) {
     this.#belongs(user, company);
+    need(!this.guest(user, company), 'A key would outlast the support session, so support can’t make one.', 403);
     this.live(company);
     const s = await this.company(company, 'run', { user, op: 'session' });
     need((s.me.perms.admin || 0) >= 3, 'Your role doesn’t allow making keys.', 403);

@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS payments (id TEXT PRIMARY KEY, code TEXT NOT NULL, co
 CREATE INDEX IF NOT EXISTS payments_company ON payments(company_id, at);
 CREATE TABLE IF NOT EXISTS confirmed (user_id INTEGER PRIMARY KEY, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS codes (user_id INTEGER PRIMARY KEY, hash TEXT NOT NULL, tries INTEGER NOT NULL DEFAULT 0, expires INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS support (id INTEGER PRIMARY KEY, company_id TEXT NOT NULL, user_id INTEGER NOT NULL, why TEXT NOT NULL, hours INTEGER NOT NULL, hash TEXT NOT NULL, tries INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, expires INTEGER NOT NULL, started INTEGER, until INTEGER, ended INTEGER);
+CREATE INDEX IF NOT EXISTS support_company ON support(company_id, id);
 CREATE TABLE IF NOT EXISTS console_log (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, company_id TEXT, what TEXT NOT NULL);
 `;
 const DAY = 864e5, HOUR = 36e5;
@@ -27,6 +29,8 @@ const PAID = ['growth', 'business'], TERMS = [1, 3, 6, 12], UNPAID_MOST = 3;
 const ALWAYS = new Set(['session', 'lists', 'backup.export']);
 /** The same day some months later, or the last day of a shorter month. */
 export function monthsOn(t, n) { const d = new Date(t), day = d.getUTCDate(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + n); d.setUTCDate(Math.min(day, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate())); return d.getTime(); }
+/** The name support works under in a company's books. */
+const SUPPORT = 'Vallam support', CODE_HOURS = 2, hoursText = (n) => `${n} ${n === 1 ? 'hour' : 'hours'}`;
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const payCode = () => 'V' + [...crypto.getRandomValues(new Uint8Array(9))].map((b) => LETTERS[b & 31]).join('');
 const rupees = (p) => `₹${(p / 100).toLocaleString('en-IN', { minimumFractionDigits: p % 100 ? 2 : 0 })}`;
@@ -44,6 +48,8 @@ export class Cloud extends Directory {
     super(db, { ...rest, signup: 'open' });
     db.exec(SCHEMA);
     Object.assign(this, { operator: String(operator).trim().toLowerCase(), givenSecret: razorpay, post, later, site });
+    const reach = this.company; // whatever support does through the sign-in service goes into the books under support's name too
+    this.company = (id, method, a) => { const as = method === 'run' && a?.user?.hash && this.guest(a.user, id); return reach(id, method, as ? { ...a, user: { ...a.user, ...as } } : a); };
   }
   // ---- settings -------------------------------------------------------------------------------------------
   get set() {
@@ -80,7 +86,8 @@ export class Cloud extends Directory {
   }
   async me(user) {
     const m = await super.me(user), boss = this.#boss() === user.id;
-    return { ...m, companies: m.companies.map((c) => ({ ...c })), can_create: true, cloud: true, operator: boss, confirm: !!this.post && !this.#confirmed(user.id) };
+    const visits = boss ? this.db.all('SELECT c.id, c.name FROM support v JOIN companies c ON c.id = v.company_id WHERE v.user_id = ? AND v.until > ? AND v.ended IS NULL AND c.id NOT IN (SELECT company_id FROM links WHERE user_id = ?)', [user.id, this.now(), user.id]).map((c) => ({ id: c.id, name: `${c.name} (support)`, support: true })) : [];
+    return { ...m, companies: [...m.companies.map((c) => ({ ...c })), ...visits], can_create: true, cloud: true, operator: boss, confirm: !!this.post && !this.#confirmed(user.id) };
   }
   /** Emails a six-figure code that proves the address is theirs. */
   async confirmSend(user) {
@@ -146,7 +153,9 @@ export class Cloud extends Directory {
   /** Called before every action. Returns the plan, which travels with the action into the company's books. */
   checkAccess(user, company, op = '') {
     super.checkAccess(user, company);
-    const s = this.#sub(company), plan = this.planOf(company, s), t = this.now();
+    const s = this.#sub(company), plan = this.planOf(company, s), t = this.now(), as = this.guest(user, company), visit = this.#visit(company);
+    if (as) return { ...plan, state: 'ok', support: { until: visit.until, mine: true }, as };
+    if (visit) plan.support = { until: visit.until };
     if (t - s.seen > HOUR * 6) this.db.run('UPDATE subs SET seen = ? WHERE company_id = ?', [t, company]);
     if (!ALWAYS.has(op)) this.#open(plan);
     return plan;
@@ -254,6 +263,7 @@ export class Cloud extends Directory {
   }
   /** Once a day: tells owners a week before, a day before, and when their plan has run out. */
   async daily() {
+    await this.#overdue();
     if (!this.post) return;
     const t = this.now();
     for (const s of this.db.all("SELECT s.*, u.email, u.name, c.name AS company FROM subs s JOIN users u ON u.id = s.owner_id JOIN companies c ON c.id = s.company_id WHERE s.plan <> 'free' AND s.until IS NOT NULL AND s.until < ? AND s.told < 3 AND s.paused = '' LIMIT 200", [t + 7 * DAY])) {
@@ -270,13 +280,14 @@ export class Cloud extends Directory {
 
   // ---- leaving -------------------------------------------------------------------------------------------------
   async closeCompany(user, { company, password, name }) {
-    const s = await this.#owner(user, company);
+    const s = await this.#owner(user, company), visit = this.guest(user, company) && this.#visit(company);
     need(s.me.role === 'Owner', 'Only an owner can delete the company.', 403);
     await this.checkPassword(user, password);
     need(str(name, 'Company name').toLowerCase() === s.cfg.name.toLowerCase(), 'Type the company’s name exactly as it is shown.');
+    if (visit) await this.#leave(visit, 'Vallam support', `${s.cfg.name} and everything in it was deleted`);
     await this.company(company, 'erase', {});
-    for (const q of ['DELETE FROM links WHERE company_id = ?', 'DELETE FROM invites WHERE company_id = ?', 'DELETE FROM sessions WHERE company_id = ?', 'DELETE FROM subs WHERE company_id = ?', 'DELETE FROM orders WHERE company_id = ?', 'DELETE FROM companies WHERE id = ?']) this.db.run(q, [company]);
-    this.#log(null, 'A company was deleted by its owner');
+    for (const q of ['DELETE FROM links WHERE company_id = ?', 'DELETE FROM invites WHERE company_id = ?', 'DELETE FROM sessions WHERE company_id = ?', 'DELETE FROM subs WHERE company_id = ?', 'DELETE FROM orders WHERE company_id = ?', 'DELETE FROM support WHERE company_id = ?', 'DELETE FROM companies WHERE id = ?']) this.db.run(q, [company]);
+    this.#log(null, visit ? `${s.cfg.name} was deleted in a support session` : 'A company was deleted by its owner');
   }
   async closeAccount(user, { password }) {
     need(this.#boss() !== user.id, 'This account runs Vallam, so it can’t be deleted here.');
@@ -293,10 +304,10 @@ export class Cloud extends Directory {
     this.db.run("UPDATE users SET email = ?, name = 'Deleted account', pass = ?, totp = NULL WHERE id = ?", [`deleted-${user.id}`, await hashPassword(randomToken()), user.id]);
   }
 
-  // ---- the console: only for the person who runs the service. It never opens a company's books. ------------------
+  // ---- the console: only for the person who runs the service. It opens a company's books only with the owner's code. ------------------
   #op(user) { need(user.kind === 'web' && this.#boss() === user.id, 'Not found.', 404); }
-  consoleHome(user) {
-    this.#op(user);
+  async consoleHome(user) {
+    this.#op(user); await this.#overdue();
     const t = this.now(), n = (q, p = []) => this.db.get(q, p).n, set = this.set, by = Object.fromEntries(this.db.all("SELECT plan, count(*) AS n FROM subs WHERE plan <> 'free' AND paused = '' AND until > ? GROUP BY plan", [t]).map((r) => [r.plan, r.n]));
     return {
       companies: n('SELECT count(*) AS n FROM companies'), people: n("SELECT count(*) AS n FROM users WHERE email NOT LIKE 'deleted-%'"), active: n('SELECT count(*) AS n FROM subs WHERE seen > ?', [t - 7 * DAY]), fresh: n('SELECT count(*) AS n FROM subs WHERE created > ?', [t - 30 * DAY]),
@@ -315,7 +326,7 @@ export class Cloud extends Directory {
     const set = this.set, rows = this.db.all(`SELECT c.id, c.name, u.email, u.name AS owner, s.*, (SELECT count(*) FROM links WHERE company_id = c.id) AS people FROM companies c JOIN subs s ON s.company_id = c.id LEFT JOIN users u ON u.id = s.owner_id ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY s.created DESC LIMIT 51 OFFSET ?`, [...p, int(from, 'Position', { min: 0, def: 0 })]);
     return { more: rows.length > 50, rows: rows.slice(0, 50).map((r) => ({ id: r.id, name: r.name, email: r.email, owner: r.owner, people: r.people, seen: r.seen, created: r.created, note: r.note, plan: this.planOf(r.id, r, set) })) };
   }
-  consoleCompany(user, { id }) { this.#op(user); this.#sub(id); return { payments: this.db.all('SELECT id, plan, months, amount, refunded, at FROM payments WHERE company_id = ? ORDER BY at DESC', [id]), log: this.db.all('SELECT at, what FROM console_log WHERE company_id = ? ORDER BY id DESC LIMIT 50', [id]) }; }
+  consoleCompany(user, { id }) { this.#op(user); this.#sub(id); return { payments: this.db.all('SELECT id, plan, months, amount, refunded, at FROM payments WHERE company_id = ? ORDER BY at DESC', [id]), log: this.db.all('SELECT at, what FROM console_log WHERE company_id = ? ORDER BY id DESC LIMIT 50', [id]), support: this.#supportState(id) }; }
   /** until: a day such as 2027-03-31, the last day it works, or empty for no end. */
   consolePlan(user, { id, plan, until, note }) {
     this.#op(user); this.#sub(id);
@@ -325,6 +336,70 @@ export class Cloud extends Directory {
     this.db.run('UPDATE subs SET plan = ?, until = ?, note = ?, told = 0 WHERE company_id = ?', [plan, end, str(note, 'Note', { max: 300 }), id]);
     this.#log(id, `Plan set to ${P.name}${plan === 'free' ? '' : end ? ` until ${dateText(end)}` : ' with no end date'}`);
   }
+
+  // ---- support: whoever runs Vallam can open a company's books, but only with a code its owner was sent and chose to pass on ---
+  #visit(company) { return this.db.get('SELECT * FROM support WHERE company_id = ? AND until > ? AND ended IS NULL ORDER BY id DESC LIMIT 1', [company, this.now()]); }
+  /** Who the operator is inside a company that let them in: an owner's rights, under a name nobody could mistake. */
+  guest(user, company) {
+    if (user?.kind !== 'web' || this.#boss() !== user.id || this.db.get('SELECT 1 FROM links WHERE user_id = ? AND company_id = ?', [user.id, company])) return null;
+    return this.#visit(company)?.user_id === user.id ? { name: SUPPORT, support: true } : null;
+  }
+  #holder(id) { return this.db.get('SELECT u.email, u.name, c.name AS company FROM subs s JOIN companies c ON c.id = s.company_id JOIN users u ON u.id = s.owner_id WHERE s.company_id = ?', [id]) || fail('This company has no owner to ask.', 409); }
+  #supportState(id) {
+    const v = this.db.get('SELECT * FROM support WHERE company_id = ? ORDER BY id DESC LIMIT 1', [id]), t = this.now();
+    if (!v || v.ended) return { state: 'none' };
+    if (v.started) return v.until > t ? { state: 'open', until: v.until, why: v.why } : { state: 'none' };
+    return v.expires > t && v.tries < 5 ? { state: 'asked', at: v.at, expires: v.expires, why: v.why, hours: v.hours } : { state: 'none' };
+  }
+  /** Emails the owner a code. It opens nothing until the owner passes it on and it is typed in. */
+  async supportAsk(user, { id, why, hours }) {
+    this.#op(user); this.#sub(id); why = str(why, 'Reason', { req: true, max: 300 }); hours = int(hours ?? 2, 'Hours');
+    need([1, 2, 4, 8].includes(hours), 'Choose how long.');
+    need(this.post, 'Email isn’t set up here yet, so the owner can’t be sent a code.', 409);
+    need(!this.db.get('SELECT 1 FROM links WHERE user_id = ? AND company_id = ?', [user.id, id]), 'You are already one of this company’s people.', 409);
+    need(!this.#visit(id), 'A support session is already open.', 409);
+    const o = this.#holder(id); this.limit(`support:${id}`, 5, 1440, 'The owner has been asked five times today. Try again tomorrow.'); this.#mailRoom();
+    const raw = [...crypto.getRandomValues(new Uint8Array(8))].map((b) => LETTERS[b & 31]).join(''), code = `${raw.slice(0, 4)}-${raw.slice(4)}`, t = this.now(), expires = t + CODE_HOURS * HOUR;
+    try { await this.#send(o.email, letters.supportCode({ site: this.site, name: o.name, company: o.company, code, why, length: hoursText(hours), at: timeText(t), expires: timeText(expires) })); } catch (e) { console.error('Support email:', e.message); fail('The email couldn’t be sent just now. Try again in a few minutes.', 502); }
+    this.note(`support:${id}`);
+    this.db.run('UPDATE support SET ended = ? WHERE company_id = ? AND ended IS NULL AND started IS NULL', [t, id]);
+    this.db.run('INSERT INTO support (company_id, user_id, why, hours, hash, at, expires) VALUES (?, ?, ?, ?, ?, ?, ?)', [id, user.id, why, hours, await sha(`${id}:${raw}`), t, expires]);
+    this.#log(id, `Asked the owner for support access: ${why}`);
+    return { sent: o.email.replace(/^(.).*(@.*)$/, '$1•••$2'), expires };
+  }
+  async supportOpen(user, { id, code }) {
+    this.#op(user);
+    const v = this.db.get('SELECT * FROM support WHERE company_id = ? AND started IS NULL AND ended IS NULL ORDER BY id DESC LIMIT 1', [id]), t = this.now();
+    need(v && v.user_id === user.id && v.expires > t && v.tries < 5, 'That code has run out. Ask the owner again.', 410);
+    this.db.run('UPDATE support SET tries = tries + 1 WHERE id = ?', [v.id]);
+    need(await sha(`${id}:${String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '')}`) === v.hash, 'That code isn’t right.');
+    const until = t + v.hours * HOUR, o = this.#holder(id);
+    this.db.run("UPDATE support SET started = ?, until = ?, hash = '' WHERE id = ? AND started IS NULL", [t, until, v.id]);
+    await this.company(id, 'run', { user: { system: true, name: SUPPORT }, op: 'support.note', args: { text: `Support session opened with the owner’s code, until ${timeText(until)}: ${v.why}` } });
+    this.#log(id, `Support session opened, until ${timeText(until)}`);
+    this.#tell(o.email, letters.supportOpen({ site: this.site, name: o.name, company: o.company, why: v.why, at: timeText(t), until: timeText(until) }));
+    return { until };
+  }
+  /** Ended by support, or by anybody in the company with full settings rights. */
+  async supportEnd(user, { company }) {
+    company = String(company || ''); const mine = this.#boss() === user.id && user.kind === 'web', v = this.#visit(company);
+    if (!mine) await this.#owner(user, company);
+    if (v) await this.#leave(v, mine ? 'Vallam support' : user.name);
+  }
+  async #leave(v, by, extra = '') {
+    const t = Math.min(this.now(), v.until);
+    if (!this.db.get('UPDATE support SET ended = ? WHERE id = ? AND ended IS NULL RETURNING id', [t, v.id])) return;
+    this.#log(v.company_id, `Support session ended${by ? ` by ${by}` : ', time ran out'}`);
+    try {
+      const sys = { system: true, name: SUPPORT }, o = this.#holder(v.company_id), done = await this.company(v.company_id, 'run', { user: sys, op: 'support.done', args: { name: SUPPORT, from: new Date(v.started).toISOString(), to: new Date(t + 1000).toISOString() } });
+      await this.company(v.company_id, 'run', { user: { system: true, name: by || 'Vallam' }, op: 'support.note', args: { text: `Support session ended${by ? '' : ', time ran out'}` } });
+      const rows = done.rows.filter((r) => !/^Support session /.test(r.summary)).map((r) => r.summary), more = Math.max(0, done.n - done.rows.length);
+      this.#tell(o.email, letters.supportDone({ site: this.site, name: o.name, company: o.company, why: v.why, from: timeText(v.started), to: timeText(t), by: by || 'Time ran out', rows: extra ? [...rows, extra] : rows, more, gone: !!extra }));
+    } catch (e) { console.error('Support session:', e.message); }
+  }
+  /** Closes the visits whose time ran out, and tells their owners what was done. */
+  async #overdue() { for (const v of this.db.all('SELECT * FROM support WHERE started IS NOT NULL AND ended IS NULL AND until <= ? LIMIT 20', [this.now()])) await this.#leave(v, ''); }
+
   consolePause(user, { id, why }) {
     this.#op(user); this.#sub(id); why = str(why, 'Reason', { max: 200 });
     this.db.run('UPDATE subs SET paused = ? WHERE company_id = ?', [why, id]);
@@ -357,4 +432,4 @@ export class Cloud extends Directory {
   }
 }
 export const PUBLIC = [...BASE_PUBLIC, 'forgot'];
-export const PRIVATE = [...BASE_PRIVATE, 'confirmSend', 'confirm', 'billing', 'order', 'closeCompany', 'closeAccount', 'consoleHome', 'consoleList', 'consoleCompany', 'consolePlan', 'consolePause', 'consoleReset', 'consoleHook', 'consoleMatch', 'consoleSettings'];
+export const PRIVATE = [...BASE_PRIVATE, 'confirmSend', 'confirm', 'billing', 'order', 'closeCompany', 'closeAccount', 'consoleHome', 'consoleList', 'consoleCompany', 'consolePlan', 'consolePause', 'supportAsk', 'supportOpen', 'supportEnd', 'consoleReset', 'consoleHook', 'consoleMatch', 'consoleSettings'];

@@ -38,7 +38,7 @@ Locked out? `node src/server/node.js reset-password you@example.com` prints a li
 These are the starting values in `src/core/cloud.js`. Change them in the console, not in the code. Paid time that runs out locks the company until it is renewed. An owner can still download a backup.
 
 - **Pages:** `/` is the front page, `/app` is Vallam itself, `/try/` is a sample company that runs inside the visitor's browser, and `/terms`, `/privacy` and `/refunds` are the policies. After changing `src/core` or `trial/`, run `node tools/site.mjs` to bring the sample up to date.
-- **Console:** `/app#/console`, only for the account whose email is `OPERATOR`. That account is opened with the set-up link (`/#/setup/THE-CODE`, see `wrangler.jsonc`). It shows companies, plans and payments, never anybody's books.
+- **Console:** `/app#/console`, only for the account whose email is `OPERATOR`. That account is opened with the set-up link (`/#/setup/THE-CODE`, see `wrangler.jsonc`). It shows companies, plans and payments. To help a customer, open the company there and ask for support access: its owner is emailed a code, and typing it in opens their books, with every right, for the hours you chose.
 
 ### Taking payments with Razorpay
 

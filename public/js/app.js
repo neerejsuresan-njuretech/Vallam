@@ -17,7 +17,7 @@ import * as G from './pages/settings.js';
 import * as X from './pages/gst.js';
 import * as M from './pages/mail.js';
 import { Tax } from './pages/tax.js';
-import { Console, Locked, Ending } from './pages/plan.js';
+import { Console, Locked, Ending, Visit } from './pages/plan.js';
 
 const doc = (type) => ({ '': () => html`<${T.DocList} type=${type}/>`, new: () => html`<${T.DocEdit} type=${type}/>`, ':id': (id) => html`<${T.DocView} type=${type} id=${id}/>`, ':id/edit': (id) => html`<${T.DocEdit} type=${type} id=${id}/>` });
 const one = (list, item) => ({ '': () => html`<${list}/>`, ':id': (id) => html`<${item} id=${id}/>` });
@@ -96,7 +96,7 @@ function Dock() {
   return html`<nav class="dock" aria-label="Quick">${b(MENU[0])}${mine[0] ? b(mine[0]) : html`<span/>`}${can1.length ? html`<button class="add" aria-label="Make something new" onClick=${add}><${Icon} n="plus"/></button>` : html`<span/>`}${mine[1] ? b(mine[1]) : html`<span/>`}<button onClick=${() => { app.sideOpen = !app.sideOpen; redraw(); }}><${Icon} n="menu"/>Menu</button></nav>`;
 }
 function Shell() {
-  return html`<div class="shell"><${Side}/><div class="main" style=${hue(app.route.parts[0] || '')}><${Top}/>${(globalThis.NJURE_LOCAL || cfg().demo) && html`<div class="demo">${globalThis.NJURE_LOCAL?.note || 'This is a sample company. Everyone and everything in it is made up.'}</div>`}<${Ending}/><main><${Screen}/></main></div></div><${Dock}/>`;
+  return html`<div class="shell"><${Side}/><div class="main" style=${hue(app.route.parts[0] || '')}><${Top}/>${(globalThis.NJURE_LOCAL || cfg().demo) && html`<div class="demo">${globalThis.NJURE_LOCAL?.note || 'This is a sample company. Everyone and everything in it is made up.'}</div>`}<${Visit}/><${Ending}/><main><${Screen}/></main></div></div><${Dock}/>`;
 }
 let status = null, down = null;
 function App() {

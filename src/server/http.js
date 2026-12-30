@@ -64,8 +64,8 @@ export async function handleApi(req, { directory, company, cloud = false, ip = '
     }
     if (url.pathname === '/api/op') {
       const cid = String(body.company || user.company_id || '');
-      const plan = await directory('checkAccess', user, cid, String(body.op || ''));
-      const r = await company(cid, 'run', { user: { id: user.id, name: user.name, email: user.email, ...(plan ? { plan } : {}) }, op: String(body.op || ''), args: body.args || {} });
+      const { as, ...plan } = (await directory('checkAccess', user, cid, String(body.op || ''))) || {};
+      const r = await company(cid, 'run', { user: { id: user.id, name: user.name, email: user.email, ...as, ...(plan.key ? { plan } : {}) }, op: String(body.op || ''), args: body.args || {} });
       if (body.op === 'settings.save' && body.args?.name) await directory('renamed', cid, String(body.args.name));
       return json(r);
     }
