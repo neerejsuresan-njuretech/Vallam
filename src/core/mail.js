@@ -74,6 +74,9 @@ op('mail.payment', 'any', (ctx, a) => send(ctx, 'receipt', a));
 op('mail.statement', 'any', (ctx, a) => send(ctx, 'statement', a));
 op('mail.payslip', 'any', (ctx, a) => send(ctx, 'payslip', a));
 
+/** A letter with no paper behind it, such as asking a supplier to file a bill. */
+op('mail.note', ['accounts:2', 'purchases:2', 'sales:2'], (ctx, a) => { const r = put(ctx, { kind: 'note', to: a.to, cc: a.cc, subject: a.subject, body: a.body }); ctx.log('mail.send', 'mail', r.id, `Email sent to ${str(a.to, 'To', { max: 500 })}: ${str(a.subject, 'Subject', { max: 300 })}`); return r; });
+
 // ---- the outbox --------------------------------------------------------------------------------------------------------
 const seen = (ctx) => Object.keys(AREA).filter((k) => may(ctx, k, 1));
 view('mail.list', 'any', (ctx, a) => {

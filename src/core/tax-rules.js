@@ -2,12 +2,9 @@
 // These are the figures for salaries of the year from April 2026 (Income-tax Act, 2025), which are the same
 // as the year before. When a budget changes them, the company can change them in Settings.
 import { need, int, money, mulDiv } from './util.js';
+import { L, BASE, REGIMES } from '../../public/js/tax-base.js';
+export { BASE, REGIMES };
 
-const L = 10000000; // one lakh rupees
-export const REGIMES = { new: 'New regime', old: 'Old regime' };
-const NEW = { slabs: [[4 * L, 0], [8 * L, 500], [12 * L, 1000], [16 * L, 1500], [20 * L, 2000], [24 * L, 2500], [null, 3000]], standard: 7500000, rebate_upto: 12 * L, rebate: 6000000 };
-const OLD = { slabs: [[2.5 * L, 0], [5 * L, 500], [10 * L, 2000], [null, 3000]], standard: 5000000, rebate_upto: 5 * L, rebate: 1250000 };
-export const BASE = { cess: 400, new: NEW, old: OLD };
 export const KNOWN = [2025, 2026];
 /** Limits that belong to the old regime's deductions. */
 export const LIMITS = { c80: 1.5 * L, health: 2500000, health_senior: 5000000, home: 2 * L, nps: 5000000 };

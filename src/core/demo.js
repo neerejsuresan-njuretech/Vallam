@@ -14,12 +14,13 @@ export function fillDemo(db, owner) {
   db.tx(() => {
     on(start, 9);
     db.run("INSERT INTO settings (key, value) VALUES ('demo', 'true') ON CONFLICT (key) DO UPDATE SET value = 'true'");
-    go('settings.save', { name: 'Kayal Home Works (sample)', legal_name: 'Kayal Home Works (made-up company)', address: '12 Sample Street\nSample Nagar, Kozhikode 673000', state: '32', gstin: fakeGstin('32AAAAA0000A1Z'), phone: '00000 00000', email: 'hello@example.com', invoice_terms: 'Please pay by the due date. Goods can be returned within 7 days in their original packing.', bank_details: 'Sample Bank, account 000000000000, IFSC SAMP0000000', po_limit: 7500000, demo: true });
-    const acc = Object.fromEntries(go('lists').accounts.map((a) => [a.role || a.name, a.id])), wh1 = go('lists').warehouses[0].id, wh2 = go('warehouses.save', { code: 'SHOP', name: 'Beach Road shop' }).id;
+    go('settings.save', { name: 'Kayal Home Works (sample)', legal_name: 'Kayal Home Works (made-up company)', address: '12 Sample Street\nSample Nagar', city: 'Kozhikode', pin: '673000', upi_id: 'sample@examplebank', sales_goal: 130000000, einv_on: true, state: '32', gstin: fakeGstin('32AAAAA0000A1Z'), phone: '00000 00000', email: 'hello@example.com', invoice_terms: 'Please pay by the due date. Goods can be returned within 7 days in their original packing.', bank_details: 'Sample Bank, account 000000000000, IFSC SAMP0000000', po_limit: 7500000, demo: true });
+    const acc = Object.fromEntries(go('lists').accounts.map((a) => [a.role || a.name, a.id])), wh1 = go('lists').warehouses[0].id, wh2 = go('warehouses.save', { code: 'SHOP', name: 'Beach Road shop', address: '3 Sample Beach Road', city: 'Kozhikode', pin: '673000' }).id;
     const cat = Object.fromEntries(['Furniture', 'Lighting', 'Textiles', 'Materials', 'Services'].map((n) => [n, go('categories.save', { name: n }).id]));
-    const S = (name, state, g, terms) => go('parties.save', { name, is_supplier: 1, state, gstin: g ? fakeGstin(g) : '', terms_days: terms, phone: '00000 00001', email: `accounts@${name.split(' ')[0].toLowerCase()}.example.com`, address: 'Sample address' }).id;
+    const TOWN = { 32: ['Kochi', '682000'], 33: ['Coimbatore', '641000'], 24: ['Surat', '395000'], 29: ['Bengaluru', '560000'] }, town = (st) => ({ address: '5 Sample Road', city: TOWN[st][0], pin: TOWN[st][1] });
+    const S = (name, state, g, terms) => go('parties.save', { name, is_supplier: 1, state, gstin: g ? fakeGstin(g) : '', terms_days: terms, phone: '00000 00001', email: `accounts@${name.split(' ')[0].toLowerCase()}.example.com`, ...town(state) }).id;
     const sup = [S('Malabar Timber Depot', '32', '32BBBBB1111B1Z', 30), S('Coimbatore Fittings Co', '33', '33CCCCC2222C1Z', 30), S('Kannur Loom Works', '32', '32DDDDD3333D1Z', 15), S('Surat Lights Wholesale', '24', '24EEEEE4444E1Z', 45), S('Quick Freight Services', '32', '', 7)];
-    const C = (name, state, g, terms, limit = 0) => go('parties.save', { name, is_customer: 1, state, gstin: g ? fakeGstin(g) : '', terms_days: terms, credit_limit: limit, phone: '00000 00002', email: `buyer@${name.split(' ')[0].toLowerCase()}.example.com`, address: 'Sample address', contact: pick(['Meera', 'Anas', 'Joseph', 'Lakshmi', 'Ravi']) }).id;
+    const C = (name, state, g, terms, limit = 0) => go('parties.save', { name, is_customer: 1, state, gstin: g ? fakeGstin(g) : '', terms_days: terms, credit_limit: limit, phone: '00000 00002', email: `buyer@${name.split(' ')[0].toLowerCase()}.example.com`, ...town(state), contact: pick(['Meera', 'Anas', 'Joseph', 'Lakshmi', 'Ravi']) }).id;
     const cus = [C('Backwater Resorts', '32', '32FFFFF5555F1Z', 30, 150000000), C('Hilltop Cafe Chain', '32', '32GGGGG6666G1Z', 15), C('Bengaluru Office Interiors', '29', '29HHHHH7777H1Z', 30), C('Nila Apartments', '32', '', 15), C('Pepper Trail Homestay', '32', '32JJJJJ8888J1Z', 30), C('Chennai Design Studio', '33', '33KKKKK9999K1Z', 45), C('Vypin Beach Villas', '32', '', 7)];
     const I = (sku, name, c, unit, hsn, gst, sale, buy, level, qty, supplier, kind = 'stock') => ({ id: go('items.save', { sku, name, category_id: cat[c], unit, hsn, gst, sale_price: sale * R, buy_price: buy * R, reorder_level: level * Q, reorder_qty: qty * Q, supplier_id: supplier, kind, barcode: kind === 'stock' ? `89000000${String(1000 + rnd(9000))}` : '' }).id, sale: sale * R, buy: buy * R, gst });
     const it = {
@@ -35,8 +36,10 @@ export function fillDemo(db, owner) {
     go('assets.save', { name: 'Delivery van', category: 'Vehicles', bought: addMonths(monthOf(start), -10) + '-05', cost: 64000000, salvage: 8000000, life_months: 96, from: 'opening', accumulated: 5833330, as_of: start });
     go('assets.save', { name: 'Wood planer', category: 'Machines', bought: addDays(start, 12), cost: 9600000, method: 'wdv', wdv_rate: 1500, from: 'bank', account_id: acc.bank, location: 'Workshop' });
     const dep = Object.fromEntries(['Sales', 'Workshop', 'Accounts', 'Design'].map((n) => [n, go('departments.save', { name: n }).id]));
-    const E = (name, d, designation, basic, hra, allowance, o = {}) => go('staff.save', { name, email: `${name.split(' ')[0].toLowerCase()}@example.com`, department_id: dep[d], designation, joined: addMonths(monthOf(start), -14) + '-01', basic: basic * R, hra: hra * R, allowance: allowance * R, pf: 1, esi: basic + hra + allowance <= 21000 ? 1 : 0, pt: 20800, hour_cost: Math.round((basic + hra + allowance) / 176) * R, ...o }).id;
-    const boss = E('Fathima Rahman', 'Sales', 'Sales lead', 32000, 9000, 6000, { tds: 60000 }), emp = [boss, E('Arjun Nair', 'Workshop', 'Carpenter', 14000, 3000, 2000, { manager_id: boss }), E('Sneha Thomas', 'Accounts', 'Accountant', 24000, 7000, 4000, { manager_id: boss }), E('Biju Paul', 'Workshop', 'Workshop helper', 12000, 2500, 1500, { manager_id: boss }), E('Devika Menon', 'Design', 'Interior designer', 28000, 8000, 5000, { manager_id: boss })];
+    let staffNo = 0;
+    const E = (name, d, designation, basic, hra, allowance, o = {}) => go('staff.save', { name, email: `${name.split(' ')[0].toLowerCase()}@example.com`, department_id: dep[d], designation, joined: addMonths(monthOf(start), -14) + '-01', basic: basic * R, hra: hra * R, allowance: allowance * R, pf: 1, esi: basic + hra + allowance <= 21000 ? 1 : 0, pt: 20800, hour_cost: Math.round((basic + hra + allowance) / 176) * R, pan: `AAAP${name[0]}000${++staffNo}A`, ...o }).id;
+    const boss = E('Fathima Rahman', 'Sales', 'Sales lead', 60000, 26000, 24000, { tax_auto: 1 }), emp = [boss, E('Arjun Nair', 'Workshop', 'Carpenter', 14000, 3000, 2000, { manager_id: boss }), E('Sneha Thomas', 'Accounts', 'Accountant', 24000, 7000, 4000, { manager_id: boss }), E('Biju Paul', 'Workshop', 'Workshop helper', 12000, 2500, 1500, { manager_id: boss }), E('Devika Menon', 'Design', 'Interior designer', 28000, 8000, 5000, { manager_id: boss })];
+    { const f = +start.slice(5, 7) >= 4 ? start.slice(0, 4) : String(+start.slice(0, 4) - 1), gone = (+start.slice(5, 7) + 8) % 12; if (gone) go('tax.save', { id: boss, fy: f, prev_gross: 11000000 * gone, checked: true }); }
     const bom = go('boms.save', { item_id: it.table.id, name: 'Teak side table', qty: Q, labour: 65000, overhead: 20000, lines: [{ item_id: it.teak.id, qty: 5500 }, { item_id: it.screws.id, qty: 250 }, { item_id: it.polish.id, qty: 200 }] }).id;
     const prj = go('projects.save', { name: 'Resort lobby redesign', customer_id: cus[0], manager_id: emp[4], start_date: addDays(start, 40), billing: 'time', rate: 150000, budget: 45000000, description: 'New lobby layout, furniture and lighting.' }).id, prj2 = go('projects.save', { name: 'Cafe corner fit-out', customer_id: cus[1], manager_id: emp[4], start_date: addDays(today, -35), billing: 'fixed', budget: 18000000 }).id;
     const tk = [['Measure and draw the lobby', 'done', 4], ['Mood board and materials', 'done', 4], ['Lighting plan', 'doing', 4], ['Reception desk design', 'todo', 1]].map(([t, s, e]) => go('tasks.save', { project_id: prj, title: t, status: s, assignee_id: emp[e], due_date: addDays(today, rnd(20) - 4), estimate: 600 }).id);
@@ -56,7 +59,7 @@ export function fillDemo(db, owner) {
         on(d);
         for (const b of waitingBills.filter((x) => x.pay === d)) go('payments.save', { side: 'supplier', party_id: b.party, account_id: acc.bank, amount: b.total, mode: 'Bank transfer', ref: `UTR${100000 + rnd(900000)}`, date: d, matches: [{ kind: 'doc', id: b.id, amount: b.total }] });
         for (const b of waitingInv.filter((x) => x.pay === d)) go('payments.save', { side: 'customer', party_id: b.party, account_id: acc.bank, amount: b.total, mode: pick(['Bank transfer', 'UPI', 'Cheque']), ref: `REF${100000 + rnd(900000)}`, date: d, matches: [{ kind: 'doc', id: b.id, amount: b.total }] });
-        if (n === 3) go('money.entry', { type: 'spend', account_id: acc.bank, payee: 'Building owner', narration: `Rent for ${monthText(m)}`, date: d, lines: [{ account_id: acc.Rent, amount: 4500000 }] });
+        if (n === 3) go('money.entry', { type: 'spend', account_id: acc.bank, payee: 'Building owner', narration: `Rent for ${monthText(m)}`, date: d, lines: [{ account_id: acc.Rent, amount: 2800000 }] });
         if (n === 9) go('money.entry', { type: 'spend', account_id: acc.bank, payee: 'Electricity and phone', narration: 'Monthly bills', date: d, lines: [{ account_id: acc['Electricity and water'], amount: 780000 + rnd(90000) }, { account_id: acc['Phone and internet'], amount: 236000, gst: 1800 }] });
         if (n === 6 || n === 18) { // restock: order, receive, get billed
           const need = go('stock.reorder').filter((x) => x.supplier_id), by = new Map();
@@ -124,7 +127,7 @@ export function fillDemo(db, owner) {
     if (marks.length) go('attendance.mark', { rows: marks });
     const y = fyStart(today, 4).slice(0, 4);
     for (const [date, name] of [[`${y}-08-15`, 'Independence Day'], [`${y}-10-02`, 'Gandhi Jayanti'], [`${y}-12-25`, 'Christmas'], [`${+y + 1}-01-26`, 'Republic Day']]) go('holidays.save', { date, name });
-    const plan = { 'Sales of goods': 60000000, 'Sales of services': 1500000, 'Cost of goods sold': 35000000, 'Salaries and wages': 15800000, Rent: 4500000, Travel: 300000 }, rows = [];
+    const plan = { 'Sales of goods': 60000000, 'Sales of services': 1500000, 'Cost of goods sold': 35000000, 'Salaries and wages': 22000000, Rent: 2800000, Travel: 300000 }, rows = [];
     for (const a of go('accounts.list')) if (plan[a.name]) for (let k = 0; k < 12; k++) rows.push({ account_id: a.id, month: addMonths(`${y}-04`, k), amount: plan[a.name] });
     go('budgets.save', { rows });
     const lt = go('lists').leave_types, soon = addDays(today, 4 + (weekday(addDays(today, 4)) === 0 ? 1 : 0));
@@ -134,5 +137,31 @@ export function fillDemo(db, owner) {
     go('purchases.get', { id: big.id });
     db.run("UPDATE docs SET status = 'pending' WHERE id = ?", [big.id]); // the system user could approve it, and the demo needs one waiting
     go('sales.save', { type: 'inv', party_id: cus[4], warehouse_id: wh1, lines: [line('cushion', 6), line('fit', 1)] });
+
+    // ---- GST papers, returns, tax and email ----
+    const abroad = go('parties.save', { name: 'Marina Home Gallery', is_customer: 1, gst_kind: 'overseas', country: 'AE', city: 'Dubai', address: '9 Sample Marina', email: 'buyer@marina.example.com', contact: 'Noor', terms_days: 30 }).id;
+    if (have('cushion', wh1) >= 12 * Q) go('sales.save', { type: 'inv', party_id: abroad, warehouse_id: wh1, lines: [line('cushion', 12)], post: true, export: { port: 'INCOK1' } });
+    const hex = (n) => { let x = n * 7919 + 13, o = ''; while (o.length < 64) { x = (x * 48271) % 2147483647; o += x.toString(16); } return o.slice(0, 64); }, VAN = ['KL11AB1234', 'KL11CD5678'], old = addDays(today, -6);
+    for (const d of db.all("SELECT d.id, d.no, d.type, d.date, d.total, p.gstin, d.source_id FROM docs d JOIN parties p ON p.id = d.party_id WHERE d.type IN ('inv', 'dn') AND d.status = 'posted' AND d.opening = 0 AND d.counter = 0 ORDER BY d.id")) {
+      on(d.date, 16);
+      const goods = db.get("SELECT 1 FROM doc_lines l JOIN items i ON i.id = l.item_id WHERE l.doc_id = ? AND i.kind = 'stock'", [d.id]), first = d.type === 'dn' || !d.source_id;
+      if (goods && first && d.total > 5000000 && (d.date < old || d.id % 2)) go('sales.transport', { id: d.id, transport: { mode: '1', vehicle: VAN[d.id % 2], km: 40 + (d.id % 9) * 35 } });
+      if (goods && first && d.total > 5000000 && d.date < old) go('eway.record', { id: d.id, no: String(990000000000 + d.id), date: d.date });
+      if (d.type === 'inv' && d.gstin && d.date < old) go('einvoice.record', { id: d.id, irn: hex(d.id), ack_no: String(990000000000000 + d.id), ack_at: `${d.date.split('-').reverse().join('/')} 16:20:00`, qr: `SAMPLE.${btoa(JSON.stringify({ data: JSON.stringify({ DocNo: d.no, TotInvVal: d.total / 100, note: 'Made-up sample, not a real e-invoice' }) })).replace(/=+$/, '')}.SAMPLE` });
+    }
+    on(today, 12);
+    const before = addMonths(monthOf(today), -1);
+    for (let m = monthOf(start), k = 1; m < before; m = addMonths(m, 1)) for (const kind of ['gstr1', 'gstr3b']) go('returns.file', { kind, period: m, arn: `AA32${m.slice(5)}${m.slice(2, 4)}000000${k++}`.slice(0, 15), filed_on: `${addMonths(m, 1)}-${kind === 'gstr1' ? '10' : '19'}` });
+    // GSTR-2B for the last two months, with one bill missing, one different and one the books don't have.
+    for (const at of [addMonths(before, -1), before]) {
+      const bills = db.all("SELECT d.*, p.gstin, p.name AS party FROM docs d JOIN parties p ON p.id = d.party_id WHERE d.type = 'bill' AND d.status = 'posted' AND d.opening = 0 AND p.gstin <> '' AND d.date BETWEEN ? AND ? ORDER BY d.id", [monthStart(at), monthEnd(at)]), by2 = new Map(), dd = (x) => x.split('-').reverse().join('-');
+      bills.forEach((b, i) => { if (i === 1 && bills.length > 2) return; if (!by2.has(b.gstin)) by2.set(b.gstin, { ctin: b.gstin, trdnm: b.party, inv: [] }); const x = i === 2 ? 1.1 : 1, r = (v) => Math.round(v * x) / 100; by2.get(b.gstin).inv.push({ inum: b.ref, dt: dd(b.date), val: r(b.total), pos: '32', rev: 'N', itcavl: 'Y', txval: r(b.taxable), igst: r(b.igst), cgst: r(b.cgst), sgst: r(b.sgst), cess: 0 }); });
+      if (bills.length) { const g = by2.get(bills[0].gstin); g.inv.push({ inum: 'S/399', dt: dd(monthEnd(at)), val: 11800, pos: '32', rev: 'N', itcavl: 'Y', txval: 10000, ...(bills[0].igst ? { igst: 1800, cgst: 0, sgst: 0 } : { igst: 0, cgst: 900, sgst: 900 }), cess: 0 }); go('match.import', { data: { data: { rtnprd: at.slice(5) + at.slice(0, 4), docdata: { b2b: [...by2.values()] } } } }); }
+    }
+    const ty = +today.slice(5, 7) >= 4 ? y : String(+today.slice(0, 4) - 1);
+    go('tax.save', { id: emp[4], fy: ty, regime: 'old', rent: 14400000, c80: 6000000, health: 1800000, checked: false });
+    for (const e of emp.slice(1)) go('tax.auto', { id: e, on: true });
+    for (const d of db.all("SELECT id FROM docs WHERE type = 'inv' AND status = 'posted' AND opening = 0 AND counter = 0 ORDER BY id DESC LIMIT 4")) go('mail.document', { id: d.id });
+    for (const d of db.all("SELECT id FROM docs WHERE type = 'inv' AND status = 'posted' AND opening = 0 AND counter = 0 AND settled < total AND due_date < ? ORDER BY due_date LIMIT 2", [today])) go('mail.document', { id: d.id, overdue: true });
   });
 }

@@ -1,6 +1,7 @@
 // Reports, the home page figures and search. Everything is worked out from the ledgers when asked for.
 import { view, Ctx } from './engine.js';
 import { account } from './post.js';
+import { dueReturns } from './gst.js';
 import { openItems } from './payments.js';
 import { gstPosition } from './accounts.js';
 import { TYPES, stateOf } from './docs.js';
@@ -156,6 +157,12 @@ view('home', 'any', (ctx) => {
     if (ctx.can('purchases', 3)) todo(n("SELECT count(*) FROM docs WHERE type = 'po' AND status = 'pending'"), 'purchase order to approve', 'purchases/po?state=pending', 'warn');
     todo(n("SELECT count(*) FROM docs WHERE type = 'grn' AND status = 'posted' AND EXISTS (SELECT 1 FROM doc_lines l WHERE l.doc_id = docs.id AND l.billed < l.qty)"), 'goods receipt without a bill', 'purchases/grn?state=to_bill');
   }
+  if (ctx.can('accounts', 1)) { const due = dueReturns(ctx); todo(due.length, due.some((r) => r.due < t) ? 'GST return to file, past its due date' : 'GST return to file', 'gst/returns', due.some((r) => r.due < t) ? 'bad' : 'warn'); }
+  if (ctx.cfg.gstin && (ctx.can('accounts', 2) || ctx.can('sales', 3))) {
+    if (ctx.cfg.einv_on) todo(n("SELECT count(*) FROM docs d JOIN parties p ON p.id = d.party_id LEFT JOIN einvoices e ON e.doc_id = d.id WHERE d.type IN ('inv', 'cn') AND d.status = 'posted' AND d.opening = 0 AND (p.gstin <> '' OR p.gst_kind = 'overseas') AND coalesce(e.status, '') NOT IN ('done', 'cancelled') AND d.date >= ?", [addDays(t, -60)]), 'e-invoice to make', 'gst/einvoices', 'warn');
+    todo(ctx.call('eway.list', { from: addDays(t, -14), state: 'todo' }).counts.todo, 'e-way bill to make', 'gst/eway', 'warn');
+  }
+  if (ctx.can('sales', 2) || ctx.can('accounts', 2)) todo(n("SELECT count(*) FROM emails WHERE status = 'failed' AND kind <> 'payslip' AND at > ?", [new Date(Date.parse(ctx.now) - 14 * 864e5).toISOString()]), 'email that didn’t go out', 'mail/sent?state=failed', 'bad');
   if (ctx.can('stock', 1)) todo(n('SELECT count(*) FROM items i LEFT JOIN (SELECT item_id, sum(qty) AS q FROM stock GROUP BY item_id) s ON s.item_id = i.id WHERE i.active = 1 AND i.reorder_level > 0 AND coalesce(s.q, 0) <= i.reorder_level'), 'item running low', 'stock/reorder', 'warn');
   if (ctx.can('making', 1)) todo(n("SELECT count(*) FROM work_orders WHERE status IN ('planned', 'started')"), 'work order in progress', 'making/work');
   if (ctx.can('crm', 1)) {

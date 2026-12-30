@@ -5,6 +5,7 @@ import { rupees } from './util.js';
 import { api } from './api.js';
 import { MODS, hue } from './mods.js';
 import { Pier } from './scene.js';
+import { qrcode } from '../vendor/qrcode.js';
 export { MODS, hue };
 export { html, render, useState, useEffect, useRef, useMemo, useCallback, useLayoutEffect };
 
@@ -77,6 +78,11 @@ export const tried = (p) => p.catch(() => {}); // the message is already on the 
 export const Icon = ({ n, size }) => html`<svg class="i" viewBox="0 0 24 24" aria-hidden="true" style=${size ? `width:${size}px;height:${size}px` : ''} dangerouslySetInnerHTML=${{ __html: ICONS[n] || '' }}/>`;
 export const Btn = ({ icon, children, kind = '', busy, ...p }) => html`<button type="button" class=${`btn ${kind}`} disabled=${busy || p.disabled} ...${p}>${icon && html`<${Icon} n=${icon}/>`}${children}</button>`;
 export const Link = ({ to, children, ...p }) => html`<a href=${'#/' + to} ...${p}>${children}</a>`;
+/** A QR code drawn as one shape. */
+export function Qr({ text, label = 'QR code' }) {
+  const { n, d } = useMemo(() => { const q = qrcode(0, text.length > 600 ? 'L' : 'M'); q.addData(text); q.make(); const n = q.getModuleCount(); let d = ''; for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) { let w = 1; while (c + w < n && q.isDark(r, c + w)) w++; d += `M${c} ${r}h${w}v1h-${w}z`; c += w; } return { n, d }; }, [text]);
+  return html`<svg class="qr" viewBox=${`-2 -2 ${n + 4} ${n + 4}`} role="img" aria-label=${label} shape-rendering="crispEdges"><rect x="-2" y="-2" width=${n + 4} height=${n + 4} fill="#fff"/><path d=${d} fill="#000"/></svg>`;
+}
 export const Money = ({ v, zero = '₹0.00' }) => (v === undefined || v === null ? '' : v === 0 ? zero : html`<span class=${`num ${v < 0 ? 'neg' : ''}`}>${rupees(v)}</span>`);
 export const money = (v) => html`<${Money} v=${v}/>`;
 /** Short money for tiles and charts: ₹4.2 lakh, ₹1.3 crore. */
@@ -179,7 +185,7 @@ export function Field({ f, v, set, all }) {
   if (f.type === 'check') return html`<div class=${`f ck ${f.w || ''}`}><label for=${id}><input type="checkbox" ...${base} checked=${!!v} onChange=${(e) => on(e.target.checked)}/>${f.label}</label>${f.hint && html`<div class="hint" id=${id + 'h'}>${f.hint}</div>`}</div>`;
   const opts = typeof f.options === 'function' ? f.options(all) : f.options;
   const box = {
-    money: () => html`<${Num} ...${base} value=${v} onChange=${on} placeholder="0.00"/>`, qty: () => html`<${Num} ...${base} scale=${1000} places=${3} value=${v} onChange=${on} placeholder="0" neg=${f.neg}/>`, pct: () => html`<${Num} ...${base} value=${v} onChange=${on} placeholder="0"/>`,
+    money: () => html`<${Num} ...${base} value=${v} onChange=${on} placeholder="0.00"/>`, qty: () => html`<${Num} ...${base} scale=${1000} places=${3} value=${v} onChange=${on} placeholder="0" neg=${f.neg}/>`, pct: () => html`<${Num} ...${base} value=${v} onChange=${on} placeholder="0" neg=${f.neg}/>`,
     int: () => html`<${Num} ...${base} scale=${1} places=${0} value=${v} onChange=${on} blank=${false}/>`, days: () => html`<${Num} ...${base} scale=${2} places=${1} value=${v} onChange=${on} placeholder="0"/>`, hours: () => html`<${Num} ...${base} scale=${60} places=${2} value=${v} onChange=${on} placeholder="1.5"/>`,
     area: () => html`<textarea ...${base} rows=${f.rows || 3} maxlength=${f.max} required=${f.req} onInput=${(e) => on(e.target.value)} value=${val}/>`,
     select: () => html`<select ...${base} required=${f.req} value=${String(val)} onChange=${(e) => { const o = opts.find((x) => String(x[0]) === e.target.value); on(o ? o[0] : null); }}>${(f.blank !== undefined || !opts.some((o) => String(o[0]) === String(val))) && html`<option value="">${f.blank ?? 'Choose'}</option>`}${opts.map(([k, t]) => html`<option value=${String(k)}>${t}</option>`)}</select>`,
@@ -221,6 +227,13 @@ export async function saveFile(name, type, data) {
   if (host.save) return host.save(name, type, data);
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
+/** Papers made by the server as PDF files: paper.docs, paper.statements, paper.slips, paper.receipts. */
+export async function savePdf(name, args) {
+  try { const r = await op(name, args); await saveFile(r.name, 'application/pdf', Uint8Array.from(atob(r.pdf), (c) => c.charCodeAt(0))); if (r.plain === false) toast('Some letters in the customer’s name can’t be printed in the PDF. Use Print for those.', 'bad'); } catch (e) { toast(e.message, 'bad'); }
+}
+export const saveJson = (r) => saveFile(r.name, 'application/json', JSON.stringify(r.data ?? r.json));
+/** Several at once as one PDF. */
+export const pdfOf = (name, key = 'ids', extra = {}) => ({ t: 'PDF', icon: 'file', run: async (rows) => { for (let i = 0; i < rows.length; i += 200) await savePdf(name, { [key]: rows.slice(i, i + 200).map((r) => r.id), ...extra }); } });
 export const Export = ({ name, cols, rows }) => html`<${Btn} icon="download" kind="s" disabled=${!rows?.length} onClick=${() => exportRows(name, cols, rows)}>Excel file<//>`;
 export function Search({ value, onChange, placeholder = 'Search' }) {
   const [t, set] = useState(value || ''), timer = useRef();

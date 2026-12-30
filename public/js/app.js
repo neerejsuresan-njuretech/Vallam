@@ -30,14 +30,14 @@ export const MENU = [
   ['stock', any('stock', 'sales', 'purchases', 'making'), [[...over('stock'), () => can('stock')], ['items', 'Items', one(R.ItemList, R.ItemView)], ['entries', 'Stock entries', { ...one(S.Entries, S.EntryView), new: () => html`<${S.EntryNew}/>` }, () => can('stock')], ['reorder', 'Reorder', { '': () => html`<${S.Reorder}/>` }, () => can('stock')], ['warehouses', 'Warehouses', { '': () => html`<${S.Warehouses}/>` }, () => can('stock')]]],
   ['making', any('making'), [['work', 'Work orders', one(S.WorkList, S.WorkView)], ['boms', 'Recipes', { ...one(S.Boms, S.BomEdit), new: () => html`<${S.BomEdit}/>` }]]],
   ['accounts', any('accounts'), [over('accounts'), ['money', 'Cash and bank', { '': () => html`<${A.MoneyPage}/>` }], ['bank', 'Bank matching', { '': () => html`<${A.Bank}/>` }], ['daybook', 'Day book', { '': () => html`<${A.JournalList}/>` }], ['chart', 'Chart of accounts', { '': () => html`<${A.Chart}/>` }], ['gst', null, { '': () => { setTimeout(() => go('gst/figures', { replace: true })); return null; } }], ['budget', 'Budget', { '': () => html`<${A.Budget}/>` }]]],
-  ['gst', any('accounts', 'sales', 'stock'), [['returns', 'Returns', { '': () => html`<${X.Returns}/>`, ':kind': (k) => html`<${X.ReturnView} kind=${k}/>` }, () => can('accounts')], ['einvoices', 'E-invoices', { '': () => html`<${X.EInvoices}/>` }], ['eway', 'E-way bills', { '': () => html`<${X.EWay}/>` }], ['match', 'Match with GSTR-2B', { '': () => html`<${X.Match2B}/>` }, () => can('accounts')], ['figures', 'Month’s figures', { '': () => html`<${A.Gst}/>` }, () => can('accounts')]]],
+  ['gst', any('accounts', 'sales', 'stock'), [['returns', 'Returns', { '': () => html`<${X.Returns}/>`, ':kind/:month': (k, m) => html`<${X.ReturnView} kind=${k} period=${m}/>` }, () => can('accounts')], ['einvoices', 'E-invoices', { '': () => html`<${X.EInvoices}/>` }], ['eway', 'E-way bills', { '': () => html`<${X.EWay}/>` }], ['match', 'Match with GSTR-2B', { '': () => html`<${X.Match2B}/>` }, () => can('accounts')], ['figures', 'Month’s figures', { '': () => html`<${A.Gst}/>` }, () => can('accounts')]]],
   ['crm', any('crm'), [['leads', null, one(W.Leads, W.Lead)]]],
   ['projects', any('projects'), [['list', 'Projects', one(W.Projects, W.Project)], ['tasks', 'All tasks', { '': () => html`<${W.AllTasks}/>` }], ['hours', 'Hours', { '': () => html`<${W.Hours}/>` }]]],
   ['staff', () => can('staff') || can('payroll') || can('accounts', 3) || !!app.session?.me.employee_id, [[...over('staff'), () => can('staff') || can('payroll')], ['people', 'People', one(P.People, P.Person), () => can('staff') || can('payroll')], ['leave', 'Leave', { '': () => html`<${P.LeaveList}/>` }], ['attendance', 'Attendance', { '': () => html`<${P.Attendance}/>` }, () => can('staff')], ['payroll', 'Payroll', one(P.Payroll, P.PayRun), () => can('payroll')], ['tax', 'Income tax', one(Tax, Tax), () => can('payroll')], ['claims', 'Expense claims', { '': () => html`<${P.Claims}/>` }]]],
   ['assets', any('assets'), [['list', null, one(W.Assets, W.Asset)]]],
   ['reports', any('reports', 'accounts', 'sales', 'purchases', 'stock'), [['', null, { '': () => html`<${Q.ReportHome}/>` }], ...[['profit', Q.Profit], ['balance', Q.Balance], ['cash', Q.Cash], ['trial', Q.Trial], ['ledger', Q.Ledger], ['budget', Q.BudgetReport], ['trade', Q.Trade], ['ageing', Q.Ageing], ['statement', Q.Statement], ['stock', Q.StockValue], ['moves', Q.Moves]].map(([k, C]) => [k, null, { '': () => html`<${C}/>` }])]],
   ['mail', () => ['sales', 'purchases', 'accounts', 'payroll', 'admin'].some((x) => can(x, 2)), [['sent', 'Outbox', { '': () => html`<${M.Outbox}/>` }], ['words', 'Wording', { '': () => html`<${M.Words}/>` }], ['setup', 'Set-up', { '': () => html`<${M.SetUp}/>` }, () => can('admin')]]],
-  ['self', any('self'), [['tasks', null, { '': () => html`<${P.Own}/>` }]]],
+  ['self', any('self'), [['tasks', null, { '': () => html`<${P.Own}/>` }], ['tax', null, { '': () => html`<${Tax} own=${true}/>` }]]],
   ['admin', any('admin'), [['company', null, { '': () => html`<${G.Company}/>` }], ['people', null, { '': () => html`<${G.PeopleTab}/>` }], ['roles', null, { '': () => html`<${G.Roles}/>` }], ['lists', null, { '': () => html`<${G.Lists}/>` }], ['import', null, { '': () => html`<${G.ImportTab}/>` }], ['backup', null, { '': () => html`<${G.Backup}/>` }], ['history', null, { '': () => html`<${G.HistoryTab}/>` }]]],
   ['account', () => true, [['', null, { '': () => html`<${G.Account}/>` }]]],
 ];
@@ -46,10 +46,10 @@ const pages = (m) => m[2].filter((p) => !p[3] || p[3]()), first = (m) => { const
 function Screen() {
   const [a = '', b = '', c, d] = app.route.parts, m = MENU.find((x) => x[0] === a);
   if (m && !b && !pages(m).some((p) => p[0] === '')) { const to = first(m); if (to !== a) { setTimeout(() => go(to, { replace: true })); return null; } }
-  const p = m?.[2].find((x) => x[0] === b), s = p?.[2], view = s && (c === undefined ? s[''] : s[d ? `${c}/${d}` : c] || (/^\d+$/.test(c) && s[d ? `:id/${d}` : ':id']) || (!d && s[':kind']));
+  const p = m?.[2].find((x) => x[0] === b), s = p?.[2], view = s && (c === undefined ? s[''] : s[d ? `${c}/${d}` : c] || (/^\d+$/.test(c) && s[d ? `:id/${d}` : ':id']) || (!d ? s[':kind'] : s[':kind/:month']));
   if (!view) return html`<${Page} title="There’s nothing at this address"><${Link} to="">Go to the home page<//><//>`;
   if (!m[1]() || (p[3] && !p[3]())) return html`<${Page} title="Your role doesn’t open this page"><p>Your role here is ${app.session.me.role}. Someone who manages Settings can change it.</p><${Link} to="">Go to the home page<//><//>`;
-  return html`<${Hold} key=${app.route.path + app.company}>${view(s[':kind'] ? c : +c)}<//>`;
+  return html`<${Hold} key=${app.route.path + app.company}>${view(s[':kind'] || s[':kind/:month'] ? c : +c, d)}<//>`;
 }
 const Hold = ({ children }) => children;
 

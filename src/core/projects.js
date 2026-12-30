@@ -56,6 +56,7 @@ op('tasks.delete', 'projects:2', (ctx, a) => {
   ctx.run('DELETE FROM tasks WHERE id = ?', [t.id]);
   ctx.log('tasks.delete', 'project', t.project_id, `Task removed: ${t.title}`);
 });
+view('tasks.list', 'projects:1', (ctx, a) => { const st = oneOf(str(a.state, 'Show') || 'open', 'Show', ['open', 'late', 'done', 'all']), q = `%${str(a.q, 'Search')}%`; return ctx.all(`SELECT t.*, p.name AS project, e.name AS assignee FROM tasks t JOIN projects p ON p.id = t.project_id LEFT JOIN employees e ON e.id = t.assignee_id WHERE (t.title LIKE ? OR p.name LIKE ? OR e.name LIKE ?) AND ${{ open: "t.status <> 'done' AND p.status <> 'closed'", late: "t.status <> 'done' AND t.due_date < ?4", done: "t.status = 'done'", all: '1 = 1' }[st].replace('?4', '?')} ORDER BY t.due_date IS NULL, t.due_date, t.id LIMIT 2000`, [q, q, q, ...(st === 'late' ? [ctx.today] : [])]); });
 view('tasks.mine', 'self:1', (ctx) => ctx.all("SELECT t.*, p.name AS project FROM tasks t JOIN projects p ON p.id = t.project_id WHERE t.assignee_id = ? AND p.status = 'active' AND (t.status <> 'done' OR t.done_at > ?) ORDER BY t.due_date IS NULL, t.due_date, t.id", [mine(ctx) || -1, new Date(Date.parse(ctx.now) - 14 * 864e5).toISOString()]));
 
 op('hours.save', ['self:2', 'projects:3'], (ctx, a) => {

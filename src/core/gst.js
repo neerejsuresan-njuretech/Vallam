@@ -344,7 +344,7 @@ view('match.list', 'accounts:1', (ctx, a) => {
   const mine = ctx.all("SELECT d.id, d.type, d.no, d.ref, d.date, d.taxable, d.igst + d.cgst + d.sgst AS tax, p.name AS party, p.gstin, p.id AS party_id, p.email FROM docs d JOIN parties p ON p.id = d.party_id WHERE d.type IN ('bill', 'dbn') AND d.status = 'posted' AND d.opening = 0 AND d.itc = 1 AND d.igst + d.cgst + d.sgst > 0 AND d.date BETWEEN ? AND ? AND NOT EXISTS (SELECT 1 FROM gstr2b g WHERE g.doc_id = d.id) ORDER BY p.name, d.date", [monthStart(p), monthEnd(p)]);
   if (rows.length) for (const d of mine) out.push({ id: `b${d.id}`, kind: d.type === 'bill' ? 'inv' : 'cn', party: d.party, gstin: d.gstin, no: d.ref || d.no, date: d.date, taxable: 0, tax: 0, doc_id: d.id, doc_no: d.no, doc_type: d.type, b_taxable: d.taxable, b_tax: d.tax, state: 'only_books', party_id: d.party_id, email: d.email });
   const c = (s) => out.filter((r) => r.state === s), t = (l, k) => sum(l, (r) => (r.kind === 'cn' ? -1 : 1) * (r[k] || 0));
-  return { period: p, any: rows.length > 0, rows: out, counts: Object.fromEntries(['matched', 'differs', 'only_2b', 'only_books'].map((k) => [k, c(k).length])), tax: { two: t(out.filter((r) => r.itc && !r.rcm), 'tax'), books: t(out.filter((r) => r.doc_id), 'b_tax'), missing: t(c('only_books'), 'b_tax') } };
+  return { period: p, any: rows.length > 0, rows: out, counts: Object.fromEntries(['matched', 'differs', 'only_2b', 'only_books'].map((k) => [k, c(k).length])), tax: { two: t(out.filter((r) => r.itc && !r.rcm), 'tax'), books: t(out.filter((r) => r.gid && r.doc_id && r.itc && !r.rcm), 'tax'), missing: t(c('only_books'), 'b_tax') } };
 });
 op('match.link', 'accounts:2', (ctx, a) => {
   const r = ctx.row('gstr2b', id(a.id, 'Line'), 'Line');
