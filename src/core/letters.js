@@ -40,15 +40,15 @@ ${rows}
 
 const ACCOUNT = 'You get this because this address was used on Vallam.', OWNER = 'You get this because you own this company on Vallam.';
 export const signIn = ({ site, name, code, email, at }) => page({
-  site, subject: `${code} is your Vallam code`, peek: 'Type it in Vallam. It works for 15 minutes.', picture: 'moon', alt: 'A snake boat’s umbrella and lantern under a full moon', tag: 'Sign-in code', title: `Hello ${name}, here is your code`,
+  site, subject: `${code} is your Vallam code`, peek: 'Type it in Vallam. It works for 15 minutes.', picture: 'code', alt: 'A phone asking for a sign-in code, beside a brass padlock', tag: 'Sign-in code', title: `Hello ${name}, here is your code`,
   paras: ['Type this code in Vallam to confirm your email.'], code, facts: [['Account', email], ['Asked for', at], ['Works for', '15 minutes']],
   note: 'Never share this code. Nobody from Vallam will ask you for it. If you didn’t sign up for Vallam, ignore this email.', why: ACCOUNT });
 export const password = ({ site, name, link, email, at }) => page({
-  site, subject: 'Set a new Vallam password', peek: 'The link works once and runs out in a day.', picture: 'water', alt: 'The Vallam mark over still water', tag: 'Password', title: 'Set a new password',
+  site, subject: 'Set a new Vallam password', peek: 'The link works once and runs out in a day.', picture: 'password', alt: 'A phone with a new password being saved, beside an open padlock and its key', tag: 'Password', title: 'Set a new password',
   paras: [`Hello ${name},`, 'Somebody asked for a new password for this account. If it was you, choose one here.'], facts: [['Account', email], ['Asked for', at], ['Works', 'Once, for one day']], button: ['Set a new password', link],
   note: 'If you didn’t ask for this, ignore this email. Your password stays as it is.', why: ACCOUNT });
 export const welcome = ({ site, name, free }) => page({
-  site, subject: 'Welcome aboard Vallam', peek: 'Three small steps to your first invoice.', picture: 'boat', alt: 'A snake boat on moonlit backwaters, everyone rowing together', tag: 'Welcome', title: `Welcome aboard, ${name}`,
+  site, subject: 'Welcome aboard Vallam', peek: 'Three small steps to your first invoice.', picture: 'welcome', alt: 'A phone saying Welcome aboard, with the first three steps', tag: 'Welcome', title: `Welcome aboard, ${name}`,
   paras: ['Your email is confirmed and your account is ready. Post an invoice once, and stock, dues, GST and profit follow.'],
   points: [['Add your company', 'Its name, state and GSTIN, if it has one.'], ['Add what you sell and who buys it', 'Type them in, or bring in a spreadsheet.'], ['Post your first invoice', 'Send it by email or print it, with a QR code to pay by UPI.']], button: ['Open Vallam', `${site}/app`],
   after: [`You start on the Free plan: ${free}. There is no card to add, and nothing renews by itself.`], note: 'Want to look around first? The sample shop at vallam.njuregroup.in/try is full of made-up books you can’t break.', why: ACCOUNT });
@@ -56,19 +56,19 @@ export const welcome = ({ site, name, free }) => page({
 export const renewal = ({ site, name, company, plan, price, until, days, stage }) => {
   const over = stage === 3, last = stage === 2, left = `${days} ${days === 1 ? 'day' : 'days'}`;
   return page({
-    site, subject: over ? `${company}: your Vallam plan has run out` : `${company}: your Vallam plan ends on ${until}`, peek: over ? 'Your books are safe. Renew to carry on.' : 'Nothing renews by itself. Renew when you are ready.', picture: over ? 'water' : 'sunset', alt: over ? 'The Vallam mark over still water' : 'A snake boat and palms against a sunset sky',
+    site, subject: over ? `${company}: your Vallam plan has run out` : `${company}: your Vallam plan ends on ${until}`, peek: over ? 'Your books are safe. Renew to carry on.' : 'Nothing renews by itself. Renew when you are ready.', picture: over ? 'ended' : last ? 'lastday' : 'renew', alt: over ? 'A calendar with every day crossed off, and a phone showing the plan has ended' : last ? 'A calendar on its last day, and a phone with a Renew button' : 'A calendar with the end of the plan circled, and a phone with a Renew button',
     tag: over ? 'Plan ended' : last ? 'Last day' : 'Renewal', title: over ? `The ${plan} plan has run out` : last ? `Last day on the ${plan} plan` : `${left} left on the ${plan} plan`,
     paras: [`Hello ${name},`, over ? `Vallam is locked for ${company} until the plan is renewed. Your books are safe, and you can still download a full backup.` : `The plan for ${company} is about to end. Nothing renews by itself and nothing is taken from your account. After that day Vallam is locked until you renew.`],
     facts: [['Company', company], ['Plan', plan], ['Price', `${price} a month`], [over ? 'Ended on' : 'Ends on', until]], button: [over ? 'Renew and unlock' : 'Renew the plan', `${site}/#/admin/plan`],
     after: [over ? 'Vallam opens again as soon as the payment arrives.' : 'You can pay for 1, 3, 6 or 12 months. Renewing early loses nothing: the days you have left are added on.'], why: OWNER });
 };
 export const paid = ({ site, name, company, plan, months, amount, until, id, at }) => page({
-  site, subject: `${company}: payment received, ${plan} until ${until}`, peek: `${amount} received. Thank you.`, picture: 'paid', alt: 'An invoice on a phone, marked Posted', tag: 'Payment received', title: 'Thank you, the payment is in',
+  site, subject: `${company}: payment received, ${plan} until ${until}`, peek: `${amount} received. Thank you.`, picture: 'paid', alt: 'A phone saying Payment received, beside stacks of coins', tag: 'Payment received', title: 'Thank you, the payment is in',
   paras: [`Hello ${name},`, `${company} is on the ${plan} plan until ${until}. There is nothing else to do.`], facts: [['Amount', amount], ['Plan', `${plan}, ${months} ${months === 1 ? 'month' : 'months'}`], ['Paid on', at], ['Runs until', until], ['Razorpay payment', id]], button: ['See your plan', `${site}/#/admin/plan`],
   note: 'It won’t renew by itself. We’ll write a week before it ends.', why: OWNER });
-/** News about Vallam itself. points: [title, line]. */
-export const update = ({ site, title, intro, points, date }) => page({
-  site, subject: `New in Vallam: ${title}`, peek: intro, picture: 'app', alt: 'Vallam open on a phone in a shop', tag: `What’s new, ${date}`, title, paras: [intro], points, button: ['See it in Vallam', `${site}/app`], note: 'Nothing to install. It is already there the next time you open Vallam.', why: 'You get this because you have a Vallam account. To stop news like this, reply with “stop”. Emails about your account and plan still come.' });
+/** News about Vallam itself. points: [title, line]. picture: one that shows the news, from public/mail. */
+export const update = ({ site, title, intro, points, date, picture = 'app', alt = 'Vallam open on a phone in a shop' }) => page({
+  site, subject: `New in Vallam: ${title}`, peek: intro, picture, alt, tag: `What’s new, ${date}`, title, paras: [intro], points, button: ['See it in Vallam', `${site}/app`], note: 'Nothing to install. It is already there the next time you open Vallam.', why: 'You get this because you have a Vallam account. To stop news like this, reply with “stop”. Emails about your account and plan still come.' });
 export const invite = ({ site, by, company, role, link }) => page({
-  site, subject: `${by} invited you to ${company}`, peek: 'There is a seat for you in the boat.', picture: 'crew', alt: 'A row of oarsmen pulling together', tag: 'Invitation', title: `Join ${company} on Vallam`,
+  site, subject: `${by} invited you to ${company}`, peek: 'There is a seat for you in the boat.', picture: 'invite', alt: 'A staff badge for a new team member, beside a phone with an invitation to accept', tag: 'Invitation', title: `Join ${company} on Vallam`,
   paras: ['Hello,', `${by} has invited you to work in ${company}’s books.`], facts: [['Company', company], ['Your role', role], ['Invited by', by], ['Works', 'Once, for 7 days']], button: ['Accept the invitation', link], note: 'If you weren’t expecting this, you can ignore it.', why: `You get this because ${by} gave your address to Vallam.` });
